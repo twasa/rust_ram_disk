@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-29
+
 ### Added
 - **自訂應用程式與安裝捷徑圖示 (Custom Application & Shortcut Icons)** (`assets/icon.ico`, `assets/icon.png`, `Cargo.toml`, `build.rs`, `scripts/build-release.ps1`):
   - 引入 `winres` 於 Windows 建置期將自訂 `assets/icon.ico` 嵌入 `rust_ram_disk.exe` 二進位檔 PE 資源，使檔案總管、工作列、Alt+Tab 與工作管理員皆能正確顯示專屬品牌視覺圖示。
