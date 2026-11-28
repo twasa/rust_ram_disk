@@ -68,13 +68,8 @@ impl TrayManager {
         menu.append(&separator2)?;
         menu.append(&exit_item)?;
 
-        // 依據服務狀態生成代表圖示 (綠色/青色代表運行中，橘黃色代表停止/離線)
-        let icon_rgba = if is_running {
-            Self::generate_service_running_icon_rgba(16, 16)
-        } else {
-            Self::generate_service_stopped_icon_rgba(16, 16)
-        };
-        let icon = Icon::from_rgba(icon_rgba, 16, 16)?;
+        // 依據服務狀態生成代表圖示 (運行中優先採用內嵌之專屬自訂圖示，停止/離線時採用橘黃色警示指示)
+        let icon = Self::get_service_icon(is_running)?;
 
         let tooltip = if is_running {
             format!("{} (服務常駐) - {} [{}]", app_name, mount_point, capacity_str)
@@ -130,8 +125,7 @@ impl TrayManager {
         menu.append(&separator2)?;
         menu.append(&exit_item)?;
 
-        let icon_rgba = Self::generate_service_running_icon_rgba(16, 16);
-        let icon = Icon::from_rgba(icon_rgba, 16, 16)?;
+        let icon = Self::get_service_icon(true)?;
 
         let tray_icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu.clone()))
@@ -172,7 +166,7 @@ impl TrayManager {
                 "Rust RAM Disk (服務常駐) - {} [{}]",
                 mount_point, capacity_str
             )));
-            if let Ok(icon) = Icon::from_rgba(Self::generate_service_running_icon_rgba(16, 16), 16, 16) {
+            if let Ok(icon) = Self::get_service_icon(true) {
                 let _ = self._tray_icon.set_icon(Some(icon));
             }
         } else {
@@ -181,7 +175,7 @@ impl TrayManager {
                 toggle.set_text("▶️ 啟動系統服務 (Start Service)");
             }
             let _ = self._tray_icon.set_tooltip(Some("Rust RAM Disk - 系統服務未啟動".to_string()));
-            if let Ok(icon) = Icon::from_rgba(Self::generate_service_stopped_icon_rgba(16, 16), 16, 16) {
+            if let Ok(icon) = Self::get_service_icon(false) {
                 let _ = self._tray_icon.set_icon(Some(icon));
             }
         }
@@ -190,6 +184,23 @@ impl TrayManager {
     /// 動態更新選單狀態列文字
     pub fn update_status(&self, text: &str) {
         self.status_item.set_text(text);
+    }
+
+    /// 獲取系統匣代表圖示 (優先載入二進位檔內建之專屬自訂圖示資源，若失敗或離線時提供備援狀態指示)
+    pub fn get_service_icon(is_running: bool) -> Result<Icon, TrayError> {
+        if is_running {
+            #[cfg(windows)]
+            {
+                if let Ok(icon) = Icon::from_resource(1, None) {
+                    return Ok(icon);
+                }
+            }
+            let icon_rgba = Self::generate_service_running_icon_rgba(16, 16);
+            Ok(Icon::from_rgba(icon_rgba, 16, 16)?)
+        } else {
+            let icon_rgba = Self::generate_service_stopped_icon_rgba(16, 16);
+            Ok(Icon::from_rgba(icon_rgba, 16, 16)?)
+        }
     }
 
     /// 生成服務正常運行之青藍色圖示
