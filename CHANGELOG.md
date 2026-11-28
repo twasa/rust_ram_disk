@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-11-29
+
 ### Fixed
 - **修復 Windows 系統匣常駐圖示 (Systray Icon) 未使用自訂圖示之缺陷 (Systray Custom Brand Icon Integration)** (`src/tray/mod.rs`):
   - 於 `src/tray/mod.rs` 新增 `get_service_icon` 函式，在 Windows 環境下優先透過 `tray_icon::Icon::from_resource(1, None)` 直接從二進位檔 PE 資源載入專屬自訂 RAM Disk 圖示（依系統 DPI 縮放自動挑選最清晰圖層）。
