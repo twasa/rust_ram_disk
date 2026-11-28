@@ -28,6 +28,9 @@ winfsp = { version = "0.13", optional = true }
 [build-dependencies]
 winfsp = { version = "0.13", optional = true }
 
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
+
 [features]
 default = []
 winfsp-mount = ["dep:winfsp"]
