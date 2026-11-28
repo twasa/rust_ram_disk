@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Rust RAM Disk 自動化發布打包腳本 (Build Release & Export Artifacts)
 
@@ -181,6 +181,10 @@ Copy-Item (Join-Path $WinfspBinDir "memfs-x64.exe") (Join-Path $StagingDir "memf
 Copy-Item (Join-Path $WinfspBinDir "winfsp-x64.dll") (Join-Path $StagingDir "winfsp-x64.dll") -Force
 Copy-Item (Join-Path $ToolsDir "winfsp-installer.msi") (Join-Path $StagingDir "winfsp-installer.msi") -Force
 Copy-Item (Join-Path $ProjectRoot "README.md") (Join-Path $StagingDir "README.md") -Force
+$IconPath = Join-Path $ProjectRoot "assets\icon.ico"
+if (Test-Path $IconPath) {
+    Copy-Item $IconPath (Join-Path $StagingDir "icon.ico") -Force
+}
 
 # 建立 start-ramdisk.bat
 $StartBat = @"
@@ -214,6 +218,10 @@ $WixXml = @"
 
     <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <MediaTemplate EmbedCab="yes" />
+
+    <!-- Application Icon & Add/Remove Programs Icon -->
+    <Icon Id="AppIcon.ico" SourceFile="$StagingDir\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <!-- 64-bit Program Files -->
@@ -270,7 +278,8 @@ $WixXml = @"
                   Name="Rust RAM Disk"
                   Description="啟動 Rust RAM Disk (系統匣常駐與 Windows 系統服務監控)"
                   Target="[INSTALLFOLDER]rust_ram_disk.exe"
-                  WorkingDirectory="INSTALLFOLDER" />
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
                   
         <Shortcut Id="InstallDriverShortcut"
                   Name="安裝或修復 WinFsp 核心驅動"
@@ -290,7 +299,8 @@ $WixXml = @"
                   Name="Rust RAM Disk"
                   Description="啟動 Rust RAM Disk (系統匣常駐與 Windows 系統服務監控)"
                   Target="[INSTALLFOLDER]rust_ram_disk.exe"
-                  WorkingDirectory="INSTALLFOLDER" />
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
         <RegistryValue Root="HKCU" Key="Software\RustRAMDisk" Name="desktop_shortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
