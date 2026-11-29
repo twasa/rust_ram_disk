@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-11-29
+
 ### Fixed
 - **修復獨立掛載模式系統匣訊息迴圈缺陷 (Fix Standalone Systray Event Loop)** (`src/main.rs`):
   - 修復 `run_standalone_mount` 僅監聽結束與卸載選單，遺漏點擊圖示與「⚙️ 磁碟設定」、「📋 查看運行日誌」、「💾 立即儲存快照」等事件之缺陷，使其完整支援左鍵/雙擊開啟設定視窗與右鍵選單互動。
