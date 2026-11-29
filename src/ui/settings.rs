@@ -15,6 +15,7 @@ use windows::Win32::UI::Controls::Dialogs::{
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use crate::i18n::Language;
 use crate::service::{self, ServiceConfig, ServiceState};
 use crate::vfs;
 
@@ -31,6 +32,7 @@ const ID_AUTOSTART_CHECK: u16 = 106;
 const ID_APPLY_BTN: u16 = 107;
 const ID_CANCEL_BTN: u16 = 108;
 const ID_STATUS_LABEL: u16 = 109;
+const ID_LANG_COMBO: u16 = 110;
 
 const ID_SVC_INSTALL_START_BTN: u16 = 120;
 const ID_SVC_START_BTN: u16 = 121;
@@ -45,6 +47,7 @@ pub struct SettingsConfig {
     pub compress: String,
     pub image_path: Option<String>,
     pub auto_start: bool,
+    pub language: Option<String>,
 }
 
 impl From<ServiceConfig> for SettingsConfig {
@@ -55,6 +58,7 @@ impl From<ServiceConfig> for SettingsConfig {
             compress: s.compress,
             image_path: s.image_path,
             auto_start: s.auto_start,
+            language: s.language,
         }
     }
 }
@@ -67,6 +71,7 @@ impl From<SettingsConfig> for ServiceConfig {
             compress: s.compress,
             image_path: s.image_path,
             auto_start: s.auto_start,
+            language: s.language,
         }
     }
 }
@@ -105,6 +110,7 @@ pub fn load_config_from_registry(
         compress: default_compress.to_string(),
         image_path: default_image.map(|s| s.to_string()),
         auto_start: false,
+        language: None,
     };
 
     unsafe {
@@ -153,25 +159,30 @@ pub fn load_config_from_registry(
                     config.compress = c;
                 }
             }
-            if let Some(img) = read_string(w!("ImagePath")) {
-                if !img.is_empty() {
-                    config.image_path = Some(img);
+            if let Some(i) = read_string(w!("ImagePath")) {
+                if !i.is_empty() {
+                    config.image_path = Some(i);
+                }
+            }
+            if let Some(l) = read_string(w!("Language")) {
+                if !l.is_empty() {
+                    config.language = Some(l);
                 }
             }
 
             let mut auto_dw = 0u32;
-            let mut len = 4u32;
+            let mut auto_len = 4u32;
             if RegQueryValueExW(
                 hkey,
                 w!("AutoStart"),
                 None,
                 None,
                 Some(&mut auto_dw as *mut u32 as *mut u8),
-                Some(&mut len),
+                Some(&mut auto_len),
             )
             .is_ok()
             {
-                config.auto_start = auto_dw != 0;
+                config.auto_start = auto_dw == 1;
             }
 
             let _ = RegCloseKey(hkey);
@@ -181,7 +192,7 @@ pub fn load_config_from_registry(
     config
 }
 
-/// 儲存設定至全域設定檔與登錄檔
+/// 儲存配置至登錄檔 (HKCU\Software\RustRAMDisk) 及全域 ServiceConfig (ProgramData)
 pub fn save_config_to_registry(config: &SettingsConfig) {
     // 1. 同步儲存至 ServiceConfig (C:\ProgramData\RustRamDisk\config.json)
     let svc_cfg: ServiceConfig = config.clone().into();
@@ -193,7 +204,7 @@ pub fn save_config_to_registry(config: &SettingsConfig) {
             HKEY_CURRENT_USER,
             w!("Software\\RustRAMDisk"),
             0,
-            None,
+            PCWSTR::null(),
             REG_OPTION_NON_VOLATILE,
             KEY_WRITE,
             None,
@@ -223,6 +234,9 @@ pub fn save_config_to_registry(config: &SettingsConfig) {
                 write_string(w!("ImagePath"), img);
             } else {
                 write_string(w!("ImagePath"), "");
+            }
+            if let Some(ref lang) = config.language {
+                write_string(w!("Language"), lang);
             }
 
             let auto_dw: u32 = if config.auto_start { 1 } else { 0 };
@@ -299,7 +313,7 @@ fn ensure_class_registered() {
     }
 }
 
-/// 開啟或帶起設定畫面
+/// 顯示或聚焦設定對話視窗
 pub fn show_settings_window(host_hwnd: HWND, current_config: &SettingsConfig) {
     ensure_class_registered();
 
@@ -320,18 +334,21 @@ pub fn show_settings_window(host_hwnd: HWND, current_config: &SettingsConfig) {
         }
     }
 
+    let lang = Language::from_str_opt(current_config.language.as_deref());
+
     unsafe {
         let screen_w = GetSystemMetrics(SM_CXSCREEN);
         let screen_h = GetSystemMetrics(SM_CYSCREEN);
         let width = 530;
-        let height = 620;
+        let height = 640;
         let x = (screen_w - width) / 2;
         let y = (screen_h - height) / 2;
 
+        let wide_title: Vec<u16> = lang.ui_window_title().encode_utf16().chain(std::iter::once(0)).collect();
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             w!("RustRAMDisk_SettingsWindowClass"),
-            w!("Rust RAM Disk - 虛擬磁碟與系統服務設定"),
+            PCWSTR(wide_title.as_ptr()),
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
             x,
             y,
@@ -373,31 +390,26 @@ unsafe fn create_font(size: i32, bold: bool) -> HFONT {
     )
 }
 
-fn get_service_status_text() -> String {
+fn get_service_status_text(lang: Language) -> String {
     match service::query_status() {
-        Ok(ServiceState::Running) => {
-            "🟢 系統服務狀態：運行中 (Running) — 磁碟由服務全時維護，關閉 UI 磁碟不受影響".to_string()
-        }
-        Ok(ServiceState::Stopped) => {
-            "🟡 系統服務狀態：已停止 (Stopped) — 點擊下方按鈕啟動服務以掛載磁碟".to_string()
-        }
-        Ok(ServiceState::NotInstalled) => {
-            "⚪ 系統服務狀態：尚未安裝 (Not Installed) — 點擊「註冊並啟動」可常駐於系統".to_string()
-        }
-        Ok(other) => format!("🔵 系統服務狀態：{}", other),
-        Err(e) => format!("⚠️ 查詢服務失敗: {}", e),
+        Ok(ServiceState::Running) => lang.ui_svc_running().to_string(),
+        Ok(ServiceState::Stopped) => lang.ui_svc_stopped().to_string(),
+        Ok(ServiceState::NotInstalled) => lang.ui_svc_not_installed().to_string(),
+        Ok(other) => format!("🔵 {}", other),
+        Err(e) => format!("⚠️ {}", e),
     }
 }
 
-unsafe fn update_service_labels(hwnd: HWND) {
+unsafe fn update_service_labels(hwnd: HWND, lang: Language) {
     if let Ok(st) = GetDlgItem(hwnd, ID_SVC_STATUS_LABEL as _) {
-        let text = get_service_status_text();
+        let text = get_service_status_text(lang);
         let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
         let _ = SetWindowTextW(st, PCWSTR(wide.as_ptr()));
     }
 }
 
 unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
+    let lang = Language::from_str_opt(config.language.as_deref());
     let font = create_font(16, false);
     let bold_font = create_font(16, true);
 
@@ -407,10 +419,11 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     };
 
     // 1. GroupBox: 目前磁碟與服務狀態
+    let wide_gb1: Vec<u16> = lang.ui_gb_status().encode_utf16().chain(std::iter::once(0)).collect();
     let gb1 = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("BUTTON"),
-        w!("目前磁碟狀態"),
+        PCWSTR(wide_gb1.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_GROUPBOX as u32),
         15,
         10,
@@ -424,10 +437,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     .unwrap_or_default();
     set_ctrl_font(gb1, true);
 
-    let status_text = format!(
-        "掛載代號：{}　｜　目前容量：{}　｜　壓縮：{}\n運行架構：Windows System Service (隨系統啟動，關閉 UI 磁碟不受影響)",
-        config.mount_point, config.size, config.compress
-    );
+    let status_text = lang.ui_status_text(&config.mount_point, &config.size, &config.compress);
     let wide_status: Vec<u16> = status_text.encode_utf16().chain(std::iter::once(0)).collect();
     let st1 = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
@@ -447,15 +457,16 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     set_ctrl_font(st1, false);
 
     // 2. GroupBox: 虛擬磁碟參數配置
+    let wide_gb2: Vec<u16> = lang.ui_gb_config().encode_utf16().chain(std::iter::once(0)).collect();
     let gb2 = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("BUTTON"),
-        w!("虛擬磁碟參數配置"),
+        PCWSTR(wide_gb2.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_GROUPBOX as u32),
         15,
         95,
         485,
-        250,
+        280,
         hwnd,
         None,
         HINSTANCE(std::ptr::null_mut()),
@@ -465,13 +476,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     set_ctrl_font(gb2, true);
 
     // 磁碟機代號
+    let wide_lbl_drv: Vec<u16> = lang.ui_lbl_drive().encode_utf16().chain(std::iter::once(0)).collect();
     let lbl_drv = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("STATIC"),
-        w!("磁碟代號 (Drive):"),
+        PCWSTR(wide_lbl_drv.as_ptr()),
         WS_CHILD | WS_VISIBLE,
         30,
-        125,
+        122,
         135,
         22,
         hwnd,
@@ -488,7 +500,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR::null(),
         WS_CHILD | WS_VISIBLE | WS_VSCROLL | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
         175,
-        122,
+        120,
         295,
         200,
         hwnd,
@@ -511,13 +523,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     SendMessageW(cb_drv, CB_SETCURSEL, WPARAM(selected_drv_idx), LPARAM(0));
 
     // 磁碟容量
+    let wide_lbl_sz: Vec<u16> = lang.ui_lbl_size().encode_utf16().chain(std::iter::once(0)).collect();
     let lbl_sz = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("STATIC"),
-        w!("記憶體容量 (Size):"),
+        PCWSTR(wide_lbl_sz.as_ptr()),
         WS_CHILD | WS_VISIBLE,
         30,
-        160,
+        155,
         135,
         22,
         hwnd,
@@ -534,7 +547,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR::null(),
         WS_CHILD | WS_VISIBLE | WS_VSCROLL | WINDOW_STYLE(CBS_DROPDOWN as u32),
         175,
-        157,
+        152,
         295,
         200,
         hwnd,
@@ -557,13 +570,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     SendMessageW(cb_sz, CB_SETCURSEL, WPARAM(selected_sz_idx), LPARAM(0));
 
     // 壓縮模式
+    let wide_lbl_cp: Vec<u16> = lang.ui_lbl_compress().encode_utf16().chain(std::iter::once(0)).collect();
     let lbl_cp = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("STATIC"),
-        w!("壓縮模式 (Compress):"),
+        PCWSTR(wide_lbl_cp.as_ptr()),
         WS_CHILD | WS_VISIBLE,
         30,
-        195,
+        188,
         135,
         22,
         hwnd,
@@ -580,7 +594,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR::null(),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
         175,
-        192,
+        185,
         295,
         120,
         hwnd,
@@ -591,21 +605,30 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     .unwrap_or_default();
     set_ctrl_font(cb_cp, false);
 
-    let wide_lz4: Vec<u16> = "LZ4 (即時透明壓縮 - 推薦)\0".encode_utf16().collect();
-    let wide_none: Vec<u16> = "None (無壓縮 - 原始未壓縮記憶體)\0".encode_utf16().collect();
+    let wide_lz4: Vec<u16> = if lang == Language::ZhTw {
+        "LZ4 (即時透明壓縮 - 推薦)\0".encode_utf16().collect()
+    } else {
+        "LZ4 (Transparent Compression - Recommended)\0".encode_utf16().collect()
+    };
+    let wide_none: Vec<u16> = if lang == Language::ZhTw {
+        "None (無壓縮 - 原始未壓縮記憶體)\0".encode_utf16().collect()
+    } else {
+        "None (No Compression - Raw In-Memory)\0".encode_utf16().collect()
+    };
     SendMessageW(cb_cp, CB_ADDSTRING, WPARAM(0), LPARAM(wide_lz4.as_ptr() as _));
     SendMessageW(cb_cp, CB_ADDSTRING, WPARAM(0), LPARAM(wide_none.as_ptr() as _));
     let comp_idx = if config.compress.eq_ignore_ascii_case("none") { 1 } else { 0 };
     SendMessageW(cb_cp, CB_SETCURSEL, WPARAM(comp_idx), LPARAM(0));
 
     // 快照映像檔路徑
+    let wide_lbl_img: Vec<u16> = lang.ui_lbl_image().encode_utf16().chain(std::iter::once(0)).collect();
     let lbl_img = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("STATIC"),
-        w!("快照映像檔路徑:"),
+        PCWSTR(wide_lbl_img.as_ptr()),
         WS_CHILD | WS_VISIBLE,
         30,
-        230,
+        221,
         135,
         22,
         hwnd,
@@ -624,7 +647,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_def_img.as_ptr()),
         WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
         175,
-        227,
+        218,
         215,
         24,
         hwnd,
@@ -635,13 +658,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     .unwrap_or_default();
     set_ctrl_font(ed_img, false);
 
+    let wide_btn_browse: Vec<u16> = lang.ui_btn_browse().encode_utf16().chain(std::iter::once(0)).collect();
     let btn_browse = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("BUTTON"),
-        w!("瀏覽..."),
+        PCWSTR(wide_btn_browse.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         400,
-        226,
+        217,
         70,
         26,
         hwnd,
@@ -652,14 +676,58 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     .unwrap_or_default();
     set_ctrl_font(btn_browse, false);
 
+    // 介面語言 (Language)
+    let wide_lbl_lang: Vec<u16> = lang.ui_lbl_lang().encode_utf16().chain(std::iter::once(0)).collect();
+    let lbl_lang = CreateWindowExW(
+        WINDOW_EX_STYLE::default(),
+        w!("STATIC"),
+        PCWSTR(wide_lbl_lang.as_ptr()),
+        WS_CHILD | WS_VISIBLE,
+        30,
+        253,
+        135,
+        22,
+        hwnd,
+        None,
+        HINSTANCE(std::ptr::null_mut()),
+        None,
+    )
+    .unwrap_or_default();
+    set_ctrl_font(lbl_lang, false);
+
+    let cb_lang = CreateWindowExW(
+        WINDOW_EX_STYLE::default(),
+        w!("COMBOBOX"),
+        PCWSTR::null(),
+        WS_CHILD | WS_VISIBLE | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
+        175,
+        250,
+        295,
+        120,
+        hwnd,
+        HMENU(ID_LANG_COMBO as _),
+        HINSTANCE(std::ptr::null_mut()),
+        None,
+    )
+    .unwrap_or_default();
+    set_ctrl_font(cb_lang, false);
+
+    let wide_zh: Vec<u16> = "繁體中文 (Traditional Chinese)\0".encode_utf16().collect();
+    let wide_en: Vec<u16> = "English\0".encode_utf16().collect();
+    SendMessageW(cb_lang, CB_ADDSTRING, WPARAM(0), LPARAM(wide_zh.as_ptr() as _));
+    SendMessageW(cb_lang, CB_ADDSTRING, WPARAM(0), LPARAM(wide_en.as_ptr() as _));
+    let lang_cur_idx = if lang == Language::En { 1 } else { 0 };
+    SendMessageW(cb_lang, CB_SETCURSEL, WPARAM(lang_cur_idx), LPARAM(0));
+
     // 開機自動啟動 Checkbox
+    let wide_chk_boot: Vec<u16> = lang.ui_chk_autostart().encode_utf16().chain(std::iter::once(0)).collect();
     let chk_boot = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("BUTTON"),
-        w!("隨 Windows 開機自動背景啟動 (服務設為 AutoStart + Systray 常駐)"),
+        PCWSTR(wide_chk_boot.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
         30,
-        265,
+        284,
         440,
         24,
         hwnd,
@@ -674,13 +742,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     }
 
     // 提示說明
+    let wide_lbl_note: Vec<u16> = lang.ui_lbl_note().encode_utf16().chain(std::iter::once(0)).collect();
     let lbl_note = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("STATIC"),
-        w!("💡 提示：磁碟由系統服務全權代管，即使關閉本設定視窗或退出 Systray，磁碟機依然正常運作。"),
+        PCWSTR(wide_lbl_note.as_ptr()),
         WS_CHILD | WS_VISIBLE,
         30,
-        300,
+        314,
         440,
         35,
         hwnd,
@@ -692,13 +761,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     set_ctrl_font(lbl_note, false);
 
     // 3. GroupBox: Windows 系統服務管理 (Service Management)
+    let wide_gb3: Vec<u16> = lang.ui_gb_service().encode_utf16().chain(std::iter::once(0)).collect();
     let gb3 = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("BUTTON"),
-        w!("Windows 系統服務管理"),
+        PCWSTR(wide_gb3.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_GROUPBOX as u32),
         15,
-        355,
+        365,
         485,
         150,
         hwnd,
@@ -709,7 +779,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     .unwrap_or_default();
     set_ctrl_font(gb3, true);
 
-    let svc_text = get_service_status_text();
+    let svc_text = get_service_status_text(lang);
     let wide_svc_text: Vec<u16> = svc_text.encode_utf16().chain(std::iter::once(0)).collect();
     let lbl_svc = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
@@ -717,7 +787,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_svc_text.as_ptr()),
         WS_CHILD | WS_VISIBLE,
         30,
-        380,
+        390,
         455,
         30,
         hwnd,
@@ -729,13 +799,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     set_ctrl_font(lbl_svc, false);
 
     // 服務操作按鈕列
+    let wide_btn_svc_install: Vec<u16> = lang.ui_btn_svc_install().encode_utf16().chain(std::iter::once(0)).collect();
     let btn_svc_install = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("BUTTON"),
-        w!("🚀 註冊並啟動服務"),
+        PCWSTR(wide_btn_svc_install.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         30,
-        420,
+        425,
         140,
         32,
         hwnd,
@@ -746,13 +817,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     .unwrap_or_default();
     set_ctrl_font(btn_svc_install, true);
 
+    let wide_btn_svc_start: Vec<u16> = lang.ui_btn_svc_start().encode_utf16().chain(std::iter::once(0)).collect();
     let btn_svc_start = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("BUTTON"),
-        w!("▶️ 啟動服務"),
+        PCWSTR(wide_btn_svc_start.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         180,
-        420,
+        425,
         95,
         32,
         hwnd,
@@ -763,13 +835,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     .unwrap_or_default();
     set_ctrl_font(btn_svc_start, false);
 
+    let wide_btn_svc_stop: Vec<u16> = lang.ui_btn_svc_stop().encode_utf16().chain(std::iter::once(0)).collect();
     let btn_svc_stop = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("BUTTON"),
-        w!("⏹️ 停止服務"),
+        PCWSTR(wide_btn_svc_stop.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         285,
-        420,
+        425,
         95,
         32,
         hwnd,
@@ -780,13 +853,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     .unwrap_or_default();
     set_ctrl_font(btn_svc_stop, false);
 
+    let wide_btn_svc_uninst: Vec<u16> = lang.ui_btn_svc_uninstall().encode_utf16().chain(std::iter::once(0)).collect();
     let btn_svc_uninst = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("BUTTON"),
-        w!("🗑️ 卸載服務"),
+        PCWSTR(wide_btn_svc_uninst.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         390,
-        420,
+        425,
         95,
         32,
         hwnd,
@@ -797,13 +871,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     .unwrap_or_default();
     set_ctrl_font(btn_svc_uninst, false);
 
+    let wide_lbl_svc_hint: Vec<u16> = lang.ui_lbl_svc_hint().encode_utf16().chain(std::iter::once(0)).collect();
     let lbl_svc_hint = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("STATIC"),
-        w!("註冊為服務後，RAM Disk 將作為本機系統實體磁碟常駐，無需手動掛載。"),
+        PCWSTR(wide_lbl_svc_hint.as_ptr()),
         WS_CHILD | WS_VISIBLE,
         30,
-        462,
+        465,
         455,
         22,
         hwnd,
@@ -815,13 +890,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     set_ctrl_font(lbl_svc_hint, false);
 
     // 4. 底部按鈕區
+    let wide_btn_apply: Vec<u16> = lang.ui_btn_apply().encode_utf16().chain(std::iter::once(0)).collect();
     let btn_apply = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("BUTTON"),
-        w!("套用並儲存設定"),
+        PCWSTR(wide_btn_apply.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
         260,
-        525,
+        535,
         140,
         36,
         hwnd,
@@ -832,13 +908,14 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     .unwrap_or_default();
     set_ctrl_font(btn_apply, true);
 
+    let wide_btn_cancel: Vec<u16> = lang.ui_btn_cancel().encode_utf16().chain(std::iter::once(0)).collect();
     let btn_cancel = CreateWindowExW(
         WINDOW_EX_STYLE::default(),
         w!("BUTTON"),
-        w!("關閉"),
+        PCWSTR(wide_btn_cancel.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         410,
-        525,
+        535,
         90,
         36,
         hwnd,
@@ -868,14 +945,26 @@ unsafe fn read_current_dialog_config(hwnd: HWND) -> SettingsConfig {
 
     let cb_sz = GetDlgItem(hwnd, ID_SIZE_COMBO as _).unwrap_or_default();
     let mut sz_buf = [0u16; 64];
-    GetWindowTextW(cb_sz, &mut sz_buf);
+    let cur_sz = SendMessageW(cb_sz, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 as usize;
+    SendMessageW(
+        cb_sz,
+        CB_GETLBTEXT,
+        WPARAM(cur_sz),
+        LPARAM(sz_buf.as_mut_ptr() as _),
+    );
     let sz_len = sz_buf.iter().position(|&c| c == 0).unwrap_or(sz_buf.len());
-    let raw_sz = String::from_utf16_lossy(&sz_buf[..sz_len]).trim().to_string();
-    let size_str = raw_sz.split_whitespace().next().unwrap_or("2G").to_string();
+    let mut size_str = String::from_utf16_lossy(&sz_buf[..sz_len]).trim().to_string();
+    if size_str.is_empty() {
+        size_str = "2G".to_string();
+    }
 
     let cb_cp = GetDlgItem(hwnd, ID_COMPRESS_COMBO as _).unwrap_or_default();
     let cur_cp = SendMessageW(cb_cp, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
-    let compress_str = if cur_cp == 1 { "none" } else { "lz4" }.to_string();
+    let compress_str = if cur_cp == 1 { "none".to_string() } else { "lz4".to_string() };
+
+    let cb_lang = GetDlgItem(hwnd, ID_LANG_COMBO as _).unwrap_or_default();
+    let cur_lang = SendMessageW(cb_lang, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
+    let lang_str = if cur_lang == 1 { "en".to_string() } else { "zh-TW".to_string() };
 
     let ed_img = GetDlgItem(hwnd, ID_IMAGE_EDIT as _).unwrap_or_default();
     let mut img_buf = [0u16; 1024];
@@ -893,6 +982,7 @@ unsafe fn read_current_dialog_config(hwnd: HWND) -> SettingsConfig {
         compress: compress_str,
         image_path: image_opt,
         auto_start: is_checked,
+        language: Some(lang_str),
     }
 }
 
@@ -905,6 +995,9 @@ unsafe extern "system" fn settings_wndproc(
     match msg {
         WM_COMMAND => {
             let ctrl_id = (wparam.0 & 0xffff) as u16;
+            let current_cfg = read_current_dialog_config(hwnd);
+            let lang = Language::from_str_opt(current_cfg.language.as_deref());
+
             match ctrl_id {
                 ID_BROWSE_BTN => {
                     let mut file_buf = [0u16; 1024];
@@ -962,10 +1055,17 @@ unsafe extern "system" fn settings_wndproc(
 
                     match res {
                         Ok(_) => {
+                            let ok_msg = if lang == Language::ZhTw {
+                                "Rust RAM Disk 系統服務已成功註冊並啟動！\n\n虛擬磁碟已常駐於系統，關閉此介面不影響磁碟運作。"
+                            } else {
+                                "Rust RAM Disk system service has been installed and started!\n\nVirtual disk is running in background; closing UI does not affect operation."
+                            };
+                            let wide_ok: Vec<u16> = ok_msg.encode_utf16().chain(std::iter::once(0)).collect();
+                            let ok_title: Vec<u16> = if lang == Language::ZhTw { "服務已就緒\0" } else { "Service Ready\0" }.encode_utf16().collect();
                             MessageBoxW(
                                 hwnd,
-                                w!("Rust RAM Disk 系統服務已成功註冊並啟動！\n\n虛擬磁碟已常駐於系統，關閉此介面不影響磁碟運作。"),
-                                w!("服務已就緒"),
+                                PCWSTR(wide_ok.as_ptr()),
+                                PCWSTR(ok_title.as_ptr()),
                                 MB_ICONINFORMATION | MB_OK,
                             );
                             if let Some(host) = *HOST_WINDOW.lock().unwrap() {
@@ -973,12 +1073,12 @@ unsafe extern "system" fn settings_wndproc(
                             }
                         }
                         Err(e) => {
-                            let err_msg = format!("註冊或啟動系統服務失敗: {}\n\n提示：請確認是否已通過 UAC 系統管理員授權。", e);
+                            let err_msg = format!("啟動系統服務失敗: {}\n\n提示：請確認是否已通過 UAC 系統管理員授權。", e);
                             let wide_err: Vec<u16> = err_msg.encode_utf16().chain(std::iter::once(0)).collect();
                             MessageBoxW(hwnd, PCWSTR(wide_err.as_ptr()), w!("操作失敗"), MB_ICONERROR | MB_OK);
                         }
                     }
-                    update_service_labels(hwnd);
+                    update_service_labels(hwnd, lang);
                 }
                 ID_SVC_START_BTN => {
                     let res: Result<(), String> = if !vfs::is_elevated() {
@@ -999,7 +1099,7 @@ unsafe extern "system" fn settings_wndproc(
                             MessageBoxW(hwnd, PCWSTR(wide_err.as_ptr()), w!("啟動失敗"), MB_ICONERROR | MB_OK);
                         }
                     }
-                    update_service_labels(hwnd);
+                    update_service_labels(hwnd, lang);
                 }
                 ID_SVC_STOP_BTN => {
                     let res: Result<(), String> = if !vfs::is_elevated() {
@@ -1020,7 +1120,7 @@ unsafe extern "system" fn settings_wndproc(
                             MessageBoxW(hwnd, PCWSTR(wide_err.as_ptr()), w!("停止失敗"), MB_ICONERROR | MB_OK);
                         }
                     }
-                    update_service_labels(hwnd);
+                    update_service_labels(hwnd, lang);
                 }
                 ID_SVC_UNINSTALL_BTN => {
                     let res: Result<(), String> = if !vfs::is_elevated() {
@@ -1041,7 +1141,7 @@ unsafe extern "system" fn settings_wndproc(
                             MessageBoxW(hwnd, PCWSTR(wide_err.as_ptr()), w!("卸載失敗"), MB_ICONERROR | MB_OK);
                         }
                     }
-                    update_service_labels(hwnd);
+                    update_service_labels(hwnd, lang);
                 }
                 ID_APPLY_BTN => {
                     let new_config = read_current_dialog_config(hwnd);

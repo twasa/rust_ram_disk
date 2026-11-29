@@ -91,6 +91,8 @@ pub struct ServiceConfig {
     pub compress: String,
     pub image_path: Option<String>,
     pub auto_start: bool,
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 impl Default for ServiceConfig {
@@ -101,6 +103,7 @@ impl Default for ServiceConfig {
             compress: "lz4".to_string(),
             image_path: None,
             auto_start: true,
+            language: None,
         }
     }
 }

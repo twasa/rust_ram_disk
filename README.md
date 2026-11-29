@@ -7,6 +7,12 @@
   - 核心生命週期由獨立 Windows 服務（`RustRamDiskService`）全時託管，隨系統開機即可自動於背景掛載為本機全域磁碟（`DRIVE_FIXED`）。
   - **UI 程式與服務解耦**：執行程式（`rust_ram_disk.exe`）直接開啟右下角系統匣（Systray）監控面板；**關閉 UI 面板或結束 Systray，虛擬磁碟持續在背景常駐運作，不會因 UI 關閉而消失**！
   - 原生整合 Windows 服務控制管理員（SCM），支援即時註冊、啟動、停止、重啟與狀態檢測。
+- **多國語系介面支援 (i18n Support)**：
+  - 完整支援**繁體中文 (Traditional Chinese, `zh-TW`)** 與 **英文 (English, `en`)**。
+  - 支援 Windows 系統介面語言自動偵測 (`GetUserDefaultUILanguage`)。
+  - 設定視窗提供「介面語言」即時切換與持久化儲存，選單與對話視窗即刻同步更新。
+- **統一套件與 CI/CD 架構 (Unified Architecture)**：
+  - 引入 `twasa/rust-common` Git Submodule (`common/`)，共用建置核心模組 (`BuildCore.psm1`) 與 GitHub Actions 複合動作。
 - **極致記憶體吞吐**：純記憶體隨機寫入突破 **1,000,000+ IOPS**，循序讀寫高達 **3~6 GB/s**。
 - **動態稀疏分頁（Sparse Memory Paging）**：未寫入區塊不佔用實體 RAM，寫入時按需（On-Demand）配置記憶體分頁。
 - **透明壓縮（LZ4 Compression）**：可選區塊級即時壓縮，大幅節省實體 RAM 佔用（可達 5x~45x 記憶體節省）並提升整體快取容量。
