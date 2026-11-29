@@ -30,12 +30,22 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-function Write-Info([string]$Message) { Write-Host "[INFO]  $Message" -ForegroundColor Cyan }
-function Write-Ok([string]$Message)   { Write-Host "[OK]    $Message" -ForegroundColor Green }
-function Write-Warn([string]$Message) { Write-Host "[WARN]  $Message" -ForegroundColor Yellow }
-
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = Split-Path -Parent $ScriptDir
+
+$CommonModule = Join-Path $ProjectRoot "common/scripts/common/BuildCore.psm1"
+if (Test-Path $CommonModule) {
+    Import-Module $CommonModule -Force
+    Ensure-CargoEnvironment
+} else {
+    function Write-LogInfo([string]$Message) { Write-Host "[INFO]  $Message" -ForegroundColor Cyan }
+    function Write-LogOk([string]$Message)   { Write-Host "[OK]    $Message" -ForegroundColor Green }
+    function Write-LogWarn([string]$Message) { Write-Host "[WARN]  $Message" -ForegroundColor Yellow }
+}
+
+function Write-Info([string]$Message) { Write-LogInfo $Message }
+function Write-Ok([string]$Message)   { Write-LogOk $Message }
+function Write-Warn([string]$Message) { Write-LogWarn $Message }
 
 # 決定目標部署目錄
 $TargetDir = if (-not [string]::IsNullOrWhiteSpace($Destination)) {

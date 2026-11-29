@@ -27,32 +27,31 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-function Write-Info([string]$Message) { Write-Host "[INFO]  $Message" -ForegroundColor Cyan }
-function Write-Ok([string]$Message)   { Write-Host "[OK]    $Message" -ForegroundColor Green }
-function Write-Warn([string]$Message) { Write-Host "[WARN]  $Message" -ForegroundColor Yellow }
-
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = Split-Path -Parent $ScriptDir
 $OutDir = Join-Path $ProjectRoot "release-artifacts"
 
-# 確保 PATH 包含 Cargo bin
-$CargoBinDir = Join-Path $HOME ".cargo/bin"
-if (Test-Path $CargoBinDir) {
-    $PathSep = [System.IO.Path]::PathSeparator
-    if (($env:Path -split [regex]::Escape($PathSep)) -notcontains $CargoBinDir) {
-        $env:Path = "$CargoBinDir$PathSep$env:Path"
+# 載入共通打包核心模組 (若 Submodule 存在)
+$CommonModule = Join-Path $ProjectRoot "common/scripts/common/BuildCore.psm1"
+if (Test-Path $CommonModule) {
+    Import-Module $CommonModule -Force
+    Ensure-CargoEnvironment
+    $Version = Get-ProjectCargoVersion -CargoTomlPath (Join-Path $ProjectRoot "Cargo.toml")
+} else {
+    function Write-LogInfo([string]$Message) { Write-Host "[INFO]  $Message" -ForegroundColor Cyan }
+    function Write-LogOk([string]$Message)   { Write-Host "[OK]    $Message" -ForegroundColor Green }
+    function Write-LogWarn([string]$Message) { Write-Host "[WARN]  $Message" -ForegroundColor Yellow }
+    $CargoTomlPath = Join-Path $ProjectRoot "Cargo.toml"
+    $Version = "0.1.0"
+    if (Test-Path $CargoTomlPath) {
+        $content = Get-Content $CargoTomlPath -Raw
+        if ($content -match 'version\s*=\s*"([^"]+)"') { $Version = $matches[1] }
     }
 }
 
-# 讀取 Cargo.toml 版號
-$CargoTomlPath = Join-Path $ProjectRoot "Cargo.toml"
-$Version = "0.1.0"
-if (Test-Path $CargoTomlPath) {
-    $content = Get-Content $CargoTomlPath -Raw
-    if ($content -match 'version\s*=\s*"([^"]+)"') {
-        $Version = $matches[1]
-    }
-}
+function Write-Info([string]$Message) { Write-LogInfo $Message }
+function Write-Ok([string]$Message)   { Write-LogOk $Message }
+function Write-Warn([string]$Message) { Write-LogWarn $Message }
 
 Write-Info "=========================================================="
 Write-Info "Rust RAM Disk 發布打包工具 (v$Version)"
@@ -385,7 +384,9 @@ Write-Ok "MSI 安裝檔: $OutputMsi"
 Write-Ok "檔案大小: $((Get-Item $OutputMsi).Length / 1MB | ForEach-Object { '{0:N2} MB' -f $_ })"
 
 # 3.5 執行代碼數位簽章 (Code Signing)
-if (Test-Path $SignScript) {
+if (Get-Command Invoke-BinarySigning -ErrorAction SilentlyContinue) {
+    Invoke-BinarySigning -TargetFile $OutputMsi -Description "Rust RAM Disk Installer"
+} elseif (Test-Path $SignScript) {
     Write-Info "`n>>> 檢測並套用數位簽章 (Authenticode Code Signing)..."
     try {
         & $SignScript -Action Sign -Path $OutputMsi
@@ -400,17 +401,20 @@ Write-Info "`n>>> [4/4] 驗證交付產物與計算校驗碼至 release-artifact
 # 確保 release-artifacts 僅保留單一 MSI 安裝套件
 Get-ChildItem $OutDir -File | Where-Object { $_.Extension -ne ".msi" -and $_.Name -ne "SHA256SUMS.txt" } | Remove-Item -Force -ErrorAction SilentlyContinue
 
-# 計算校驗碼
-Write-Info "計算 SHA-256 校驗碼清單..."
-$ChecksumLines = @()
-Get-ChildItem $OutDir -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" } | ForEach-Object {
-    $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLower()
-    $line = "$hash  $($_.Name)"
-    $ChecksumLines += $line
+if (Get-Command New-ArtifactChecksums -ErrorAction SilentlyContinue) {
+    New-ArtifactChecksums -ArtifactsDir $OutDir
+} else {
+    Write-Info "計算 SHA-256 校驗碼清單..."
+    $ChecksumLines = @()
+    Get-ChildItem $OutDir -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" } | ForEach-Object {
+        $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLower()
+        $line = "$hash  $($_.Name)"
+        $ChecksumLines += $line
+    }
+    $ChecksumFile = Join-Path $OutDir "SHA256SUMS.txt"
+    $ChecksumLines | Out-File -FilePath $ChecksumFile -Encoding utf8 -Force
+    Write-Ok "已產生 SHA256SUMS.txt"
 }
-$ChecksumFile = Join-Path $OutDir "SHA256SUMS.txt"
-$ChecksumLines | Out-File -FilePath $ChecksumFile -Encoding utf8 -Force
-Write-Ok "已產生 SHA256SUMS.txt"
 
 Write-Info "=========================================================="
 Write-Ok "打包交付圓滿完成！產物清單 ($OutDir):"

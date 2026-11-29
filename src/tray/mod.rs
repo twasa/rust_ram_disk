@@ -1,3 +1,4 @@
+use crate::i18n::Language;
 use muda::{Menu, MenuItem, PredefinedMenuItem};
 use thiserror::Error;
 use tray_icon::{BadIcon, Icon, TrayIcon, TrayIconBuilder};
@@ -15,6 +16,7 @@ pub enum TrayError {
 pub struct TrayManager {
     _tray_icon: TrayIcon,
     _menu: Menu,
+    pub language: Language,
     pub is_service_mode: bool,
     pub status_item: MenuItem,
     pub settings_item: MenuItem,
@@ -33,30 +35,31 @@ impl TrayManager {
         mount_point: &str,
         capacity_str: &str,
         is_running: bool,
+        language: Language,
     ) -> Result<Self, TrayError> {
         let menu = Menu::new();
 
         let status_text = if is_running {
-            format!("{}: {} ({}) [服務常駐]", app_name, mount_point, capacity_str)
+            language.tray_status_running(app_name, mount_point, capacity_str)
         } else {
-            format!("{}: 系統服務未啟動 / 離線", app_name)
+            language.tray_status_stopped(app_name)
         };
         let status_item = MenuItem::new(&status_text, false, None);
 
         let toggle_text = if is_running {
-            "⏹️ 停止系統服務 (Stop Service)"
+            language.tray_toggle_stop()
         } else {
-            "▶️ 啟動系統服務 (Start Service)"
+            language.tray_toggle_start()
         };
         let service_toggle_item = MenuItem::new(toggle_text, true, None);
-        let service_restart_item = MenuItem::new("🔄 重新啟動服務 (Restart Service)", true, None);
+        let service_restart_item = MenuItem::new(language.tray_service_restart(), true, None);
 
-        let settings_item = MenuItem::new("⚙️ 系統服務與磁碟設定 (Settings)...", true, None);
-        let view_logs_item = MenuItem::new("📋 查看運行日誌 (View Logs)...", true, None);
+        let settings_item = MenuItem::new(language.tray_settings(), true, None);
+        let view_logs_item = MenuItem::new(language.tray_view_logs(), true, None);
         let separator1 = PredefinedMenuItem::separator();
-        let snapshot_item = MenuItem::new("💾 立即儲存快照 (Save Snapshot)", true, None);
+        let snapshot_item = MenuItem::new(language.tray_snapshot(), true, None);
         let separator2 = PredefinedMenuItem::separator();
-        let exit_item = MenuItem::new("❌ 關閉監控面板 (Exit Tray - 磁碟保持常駐)", true, None);
+        let exit_item = MenuItem::new(language.tray_exit(), true, None);
 
         menu.append(&status_item)?;
         menu.append(&settings_item)?;
@@ -72,9 +75,9 @@ impl TrayManager {
         let icon = Self::get_service_icon(is_running)?;
 
         let tooltip = if is_running {
-            format!("{} (服務常駐) - {} [{}]", app_name, mount_point, capacity_str)
+            language.tray_tooltip_running(app_name, mount_point, capacity_str)
         } else {
-            format!("{} - 系統服務已停止", app_name)
+            language.tray_tooltip_stopped(app_name)
         };
 
         let tray_icon = TrayIconBuilder::new()
@@ -86,6 +89,7 @@ impl TrayManager {
         Ok(Self {
             _tray_icon: tray_icon,
             _menu: menu,
+            language,
             is_service_mode: true,
             status_item,
             settings_item,
@@ -103,18 +107,19 @@ impl TrayManager {
         app_name: &str,
         mount_point: &str,
         capacity_str: &str,
+        language: Language,
     ) -> Result<Self, TrayError> {
         let menu = Menu::new();
 
         let status_text = format!("{}: {} ({}) [本機掛載]", app_name, mount_point, capacity_str);
         let status_item = MenuItem::new(&status_text, false, None);
-        let settings_item = MenuItem::new("⚙️ 磁碟設定 (Settings)...", true, None);
-        let view_logs_item = MenuItem::new("📋 查看運行日誌 (View Logs)...", true, None);
+        let settings_item = MenuItem::new(language.tray_settings(), true, None);
+        let view_logs_item = MenuItem::new(language.tray_view_logs(), true, None);
         let separator1 = PredefinedMenuItem::separator();
-        let snapshot_item = MenuItem::new("💾 立即儲存快照 (Save Snapshot)", true, None);
+        let snapshot_item = MenuItem::new(language.tray_snapshot(), true, None);
         let unmount_item = MenuItem::new("⏏️ 卸載磁碟 (Unmount)", true, None);
         let separator2 = PredefinedMenuItem::separator();
-        let exit_item = MenuItem::new("❌ 結束並卸載 (Exit & Unmount)", true, None);
+        let exit_item = MenuItem::new(language.tray_exit(), true, None);
 
         menu.append(&status_item)?;
         menu.append(&settings_item)?;
@@ -136,6 +141,7 @@ impl TrayManager {
         Ok(Self {
             _tray_icon: tray_icon,
             _menu: menu,
+            language,
             is_service_mode: false,
             status_item,
             settings_item,
@@ -155,26 +161,20 @@ impl TrayManager {
     /// 動態更新服務運行狀態文字與圖示
     pub fn update_service_status(&self, mount_point: &str, capacity_str: &str, is_running: bool) {
         if is_running {
-            self.status_item.set_text(format!(
-                "Rust RAM Disk: {} ({}) [服務常駐]",
-                mount_point, capacity_str
-            ));
+            self.status_item.set_text(self.language.tray_status_running("Rust RAM Disk", mount_point, capacity_str));
             if let Some(ref toggle) = self.service_toggle_item {
-                toggle.set_text("⏹️ 停止系統服務 (Stop Service)");
+                toggle.set_text(self.language.tray_toggle_stop());
             }
-            let _ = self._tray_icon.set_tooltip(Some(format!(
-                "Rust RAM Disk (服務常駐) - {} [{}]",
-                mount_point, capacity_str
-            )));
+            let _ = self._tray_icon.set_tooltip(Some(self.language.tray_tooltip_running("Rust RAM Disk", mount_point, capacity_str)));
             if let Ok(icon) = Self::get_service_icon(true) {
                 let _ = self._tray_icon.set_icon(Some(icon));
             }
         } else {
-            self.status_item.set_text("Rust RAM Disk: 系統服務未啟動 / 離線");
+            self.status_item.set_text(self.language.tray_status_stopped("Rust RAM Disk"));
             if let Some(ref toggle) = self.service_toggle_item {
-                toggle.set_text("▶️ 啟動系統服務 (Start Service)");
+                toggle.set_text(self.language.tray_toggle_start());
             }
-            let _ = self._tray_icon.set_tooltip(Some("Rust RAM Disk - 系統服務未啟動".to_string()));
+            let _ = self._tray_icon.set_tooltip(Some(self.language.tray_tooltip_stopped("Rust RAM Disk")));
             if let Ok(icon) = Self::get_service_icon(false) {
                 let _ = self._tray_icon.set_icon(Some(icon));
             }

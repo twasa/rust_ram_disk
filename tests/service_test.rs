@@ -1,3 +1,4 @@
+use rust_ram_disk::i18n::Language;
 use rust_ram_disk::service::{self, parse_size_bytes, ServiceConfig, ServiceState};
 use rust_ram_disk::tray::TrayManager;
 use rust_ram_disk::ui::settings::SettingsConfig;
@@ -22,6 +23,7 @@ fn test_service_config_serialization() {
         compress: "lz4".to_string(),
         image_path: Some("C:\\data\\ramdisk.img".to_string()),
         auto_start: true,
+        language: Some("zh-TW".to_string()),
     };
 
     let json = serde_json::to_string_pretty(&cfg).unwrap();
@@ -37,6 +39,7 @@ fn test_service_config_to_settings_config_conversion() {
         compress: "lz4".to_string(),
         image_path: None,
         auto_start: true,
+        language: Some("en".to_string()),
     };
 
     let settings_cfg: SettingsConfig = svc_cfg.clone().into();
@@ -45,6 +48,7 @@ fn test_service_config_to_settings_config_conversion() {
     assert_eq!(settings_cfg.compress, "lz4");
     assert_eq!(settings_cfg.image_path, None);
     assert!(settings_cfg.auto_start);
+    assert_eq!(settings_cfg.language, Some("en".to_string()));
 
     let roundtrip: ServiceConfig = settings_cfg.into();
     assert_eq!(svc_cfg, roundtrip);
@@ -55,6 +59,24 @@ fn test_service_state_display() {
     assert_eq!(format!("{}", ServiceState::Running), "運行中 (Running)");
     assert_eq!(format!("{}", ServiceState::Stopped), "已停止 (Stopped)");
     assert_eq!(format!("{}", ServiceState::NotInstalled), "未安裝 (Not Installed)");
+}
+
+#[test]
+fn test_i18n_language_strings() {
+    let zh = Language::ZhTw;
+    let en = Language::En;
+
+    assert_eq!(zh.code(), "zh-TW");
+    assert_eq!(en.code(), "en");
+
+    assert!(zh.ui_window_title().contains("虛擬磁碟"));
+    assert!(en.ui_window_title().contains("Settings"));
+
+    assert!(zh.tray_toggle_stop().contains("停止系統服務"));
+    assert!(en.tray_toggle_stop().contains("Stop Service"));
+
+    assert_eq!(Language::from_str_opt(Some("en")), Language::En);
+    assert_eq!(Language::from_str_opt(Some("zh-TW")), Language::ZhTw);
 }
 
 #[test]
@@ -72,13 +94,14 @@ fn test_service_query_status_smoke() {
 fn test_tray_manager_service_mode_creation() {
     #[cfg(target_os = "windows")]
     {
-        let tray_res = TrayManager::new_service_mode("Rust RAM Disk", "R:", "2G", true);
+        let tray_res = TrayManager::new_service_mode("Rust RAM Disk", "R:", "2G", true, Language::ZhTw);
         assert!(tray_res.is_ok());
         let tray = tray_res.unwrap();
         assert!(tray.is_service_mode);
         assert!(tray.service_toggle_item.is_some());
         assert!(tray.service_restart_item.is_some());
         assert!(tray.unmount_item.is_none());
+        assert_eq!(tray.language, Language::ZhTw);
     }
 }
 
@@ -86,11 +109,12 @@ fn test_tray_manager_service_mode_creation() {
 fn test_tray_manager_standalone_mode_creation() {
     #[cfg(target_os = "windows")]
     {
-        let tray_res = TrayManager::new_standalone_mode("Rust RAM Disk", "R:", "2G");
+        let tray_res = TrayManager::new_standalone_mode("Rust RAM Disk", "R:", "2G", Language::En);
         assert!(tray_res.is_ok());
         let tray = tray_res.unwrap();
         assert!(!tray.is_service_mode);
         assert!(tray.service_toggle_item.is_none());
         assert!(tray.unmount_item.is_some());
+        assert_eq!(tray.language, Language::En);
     }
 }

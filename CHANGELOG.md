@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **多國語系 (i18n) 支援 (Traditional Chinese & English)** (`src/i18n/mod.rs`, `src/ui/settings.rs`, `src/tray/mod.rs`, `src/service/mod.rs`):
+  - 新增 `src/i18n` 模組，定義 `Language` 列舉支援繁體中文 (`zh-TW`) 與英文 (`en`)。
+  - 支援 Windows 系統介面語言自動偵測 (`GetUserDefaultUILanguage`)。
+  - Win32 設定視窗新增「介面語言 (Language)」下拉選單，選取後即時儲存至 `config.json` 與登錄檔，並同步切換視窗與系統匣選單文字。
+- **引入 `rust-common` Git Submodule 與統一套件建置架構 (Unified Packaging & CI/CD Framework)** (`common/`, `scripts/build-release.ps1`, `scripts/build-local.ps1`, `.github/workflows/`):
+  - 掛載 `twasa/rust-common` 為 Git Submodule (`common/`)。
+  - 建置腳本全面整合 `BuildCore.psm1` 核心模組，統一版號讀取、環境修補與 SHA256SUMS.txt 計算。
+  - GitHub Actions CI/CD 工作流重構，採用共通 Composite Actions (`./common/actions/setup-rust` 與 `./common/actions/code-sign`)。
+
 ## [0.2.3] - 2026-11-29
 
 ### Fixed

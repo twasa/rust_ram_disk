@@ -9,6 +9,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use tracing::info;
 
 use rust_ram_disk::engine::{CompressionMode, SparseMemoryStorage, StorageEngine};
+use rust_ram_disk::i18n::Language;
 use rust_ram_disk::logger::global_logger;
 use rust_ram_disk::persistence::ImagePersistence;
 use rust_ram_disk::service::{self, ServiceConfig, ServiceState};
@@ -213,6 +214,7 @@ fn main() -> anyhow::Result<()> {
                     compress,
                     image_path: image,
                     auto_start,
+                    language: None,
                 };
                 println!("🚀 正在註冊 Rust RAM Disk Windows 系統服務...");
                 println!("   磁碟代號: {}", cfg.mount_point);
@@ -485,8 +487,9 @@ fn run_systray_service_monitor() -> anyhow::Result<()> {
 
         let taskbar_created_msg = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
 
+        let lang = Language::from_str_opt(cfg.language.as_deref());
         let mut tray_manager =
-            TrayManager::new_service_mode("Rust RAM Disk", &cfg.mount_point, &cfg.size, is_running)?;
+            TrayManager::new_service_mode("Rust RAM Disk", &cfg.mount_point, &cfg.size, is_running, lang)?;
         let mut menu_channel = muda::MenuEvent::receiver();
         let tray_channel = tray_icon::TrayIconEvent::receiver();
 
@@ -514,8 +517,9 @@ fn run_systray_service_monitor() -> anyhow::Result<()> {
                     tracing::info!("收到系統匣重載通知，正在重建圖示...");
                     let cur_state = service::query_status().unwrap_or(ServiceState::NotInstalled);
                     is_running = cur_state == ServiceState::Running;
+                    let cur_lang = Language::from_str_opt(cfg.language.as_deref());
                     if let Ok(new_tm) =
-                        TrayManager::new_service_mode("Rust RAM Disk", &cfg.mount_point, &cfg.size, is_running)
+                        TrayManager::new_service_mode("Rust RAM Disk", &cfg.mount_point, &cfg.size, is_running, cur_lang)
                     {
                         tray_manager = new_tm;
                         menu_channel = muda::MenuEvent::receiver();
@@ -526,7 +530,10 @@ fn run_systray_service_monitor() -> anyhow::Result<()> {
                     if let Some(new_cfg) = settings::take_pending_config() {
                         cfg = new_cfg.into();
                         let _ = cfg.save();
-                        println!("⚙️ 收到全域設定更新: 磁碟代號: {}, 容量: {}", cfg.mount_point, cfg.size);
+                        let new_lang = Language::from_str_opt(cfg.language.as_deref());
+                        tray_manager.language = new_lang;
+                        tray_manager.update_service_status(&cfg.mount_point, &cfg.size, is_running);
+                        println!("⚙️ 收到全域設定更新: 磁碟代號: {}, 容量: {}, 語言: {:?}", cfg.mount_point, cfg.size, cfg.language);
 
                         // 若服務正在運行，重啟服務以套用新磁碟規格
                         if service::query_status().unwrap_or(ServiceState::NotInstalled) == ServiceState::Running {
@@ -727,8 +734,9 @@ fn run_standalone_mount(
                 PM_REMOVE, QS_ALLINPUT,
             };
 
+            let lang = Language::default();
             let tray_manager =
-                TrayManager::new_standalone_mode("Rust RAM Disk", &current_norm_mount, &current_size)?;
+                TrayManager::new_standalone_mode("Rust RAM Disk", &current_norm_mount, &current_size, lang)?;
             let menu_channel = muda::MenuEvent::receiver();
             let tray_channel = tray_icon::TrayIconEvent::receiver();
             let mut running = true;
