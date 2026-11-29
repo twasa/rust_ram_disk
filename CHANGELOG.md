@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-30
+
 ### Fixed
 - **修復 Win32 設定視窗左上角與工作列未載入自訂圖示之缺陷 (Settings Window Titlebar Icon Integration)** (`Cargo.toml`, `src/ui/settings.rs`, `tests/ui_test.rs`):
   - 於 `Cargo.toml` 新增 `windows` crate 之 `Win32_System_LibraryLoader` 功能旗標，獲取目前行程之模組控制代碼 (`GetModuleHandleW`)。
