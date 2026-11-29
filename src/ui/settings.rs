@@ -16,6 +16,7 @@ use windows::Win32::UI::Controls::Dialogs::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::service::{self, ServiceConfig, ServiceState};
+use crate::vfs;
 
 pub const WM_APP_APPLY_SETTINGS: u32 = WM_APP + 201;
 pub const WM_APP_SERVICE_STATE_CHANGED: u32 = WM_APP + 202;
@@ -939,8 +940,27 @@ unsafe extern "system" fn settings_wndproc(
                 ID_SVC_INSTALL_START_BTN => {
                     let cfg = read_current_dialog_config(hwnd);
                     save_config_to_registry(&cfg);
-                    let svc_cfg: ServiceConfig = cfg.into();
-                    match service::install(&svc_cfg, true) {
+                    let res: Result<(), String> = if !vfs::is_elevated() {
+                        let mut args = vec![
+                            "service", "install",
+                            "-m", &cfg.mount_point,
+                            "-s", &cfg.size,
+                            "-c", &cfg.compress,
+                        ];
+                        if let Some(ref img) = cfg.image_path {
+                            args.push("-i");
+                            args.push(img);
+                        }
+                        if !cfg.auto_start {
+                            args.push("--auto-start=false");
+                        }
+                        vfs::run_elevated_action(&args).map_err(|e| e.to_string())
+                    } else {
+                        let svc_cfg: ServiceConfig = cfg.into();
+                        service::install(&svc_cfg, true).map_err(|e| e.to_string())
+                    };
+
+                    match res {
                         Ok(_) => {
                             MessageBoxW(
                                 hwnd,
@@ -953,7 +973,7 @@ unsafe extern "system" fn settings_wndproc(
                             }
                         }
                         Err(e) => {
-                            let err_msg = format!("註冊或啟動系統服務失敗: {}\n\n提示：請確認是否具備系統管理員權限。", e);
+                            let err_msg = format!("註冊或啟動系統服務失敗: {}\n\n提示：請確認是否已通過 UAC 系統管理員授權。", e);
                             let wide_err: Vec<u16> = err_msg.encode_utf16().chain(std::iter::once(0)).collect();
                             MessageBoxW(hwnd, PCWSTR(wide_err.as_ptr()), w!("操作失敗"), MB_ICONERROR | MB_OK);
                         }
@@ -961,7 +981,12 @@ unsafe extern "system" fn settings_wndproc(
                     update_service_labels(hwnd);
                 }
                 ID_SVC_START_BTN => {
-                    match service::start() {
+                    let res: Result<(), String> = if !vfs::is_elevated() {
+                        vfs::run_elevated_action(&["service", "start"]).map_err(|e| e.to_string())
+                    } else {
+                        service::start().map_err(|e| e.to_string())
+                    };
+                    match res {
                         Ok(_) => {
                             MessageBoxW(hwnd, w!("Rust RAM Disk 系統服務已成功啟動！"), w!("服務啟動"), MB_ICONINFORMATION | MB_OK);
                             if let Some(host) = *HOST_WINDOW.lock().unwrap() {
@@ -977,7 +1002,12 @@ unsafe extern "system" fn settings_wndproc(
                     update_service_labels(hwnd);
                 }
                 ID_SVC_STOP_BTN => {
-                    match service::stop() {
+                    let res: Result<(), String> = if !vfs::is_elevated() {
+                        vfs::run_elevated_action(&["service", "stop"]).map_err(|e| e.to_string())
+                    } else {
+                        service::stop().map_err(|e| e.to_string())
+                    };
+                    match res {
                         Ok(_) => {
                             MessageBoxW(hwnd, w!("Rust RAM Disk 系統服務已成功停止。"), w!("服務停止"), MB_ICONINFORMATION | MB_OK);
                             if let Some(host) = *HOST_WINDOW.lock().unwrap() {
@@ -993,7 +1023,12 @@ unsafe extern "system" fn settings_wndproc(
                     update_service_labels(hwnd);
                 }
                 ID_SVC_UNINSTALL_BTN => {
-                    match service::uninstall() {
+                    let res: Result<(), String> = if !vfs::is_elevated() {
+                        vfs::run_elevated_action(&["service", "uninstall"]).map_err(|e| e.to_string())
+                    } else {
+                        service::uninstall().map_err(|e| e.to_string())
+                    };
+                    match res {
                         Ok(_) => {
                             MessageBoxW(hwnd, w!("Rust RAM Disk 系統服務已成功卸載移除。"), w!("服務已卸載"), MB_ICONINFORMATION | MB_OK);
                             if let Some(host) = *HOST_WINDOW.lock().unwrap() {

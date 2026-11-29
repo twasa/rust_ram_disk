@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **修復獨立掛載模式系統匣訊息迴圈缺陷 (Fix Standalone Systray Event Loop)** (`src/main.rs`):
+  - 修復 `run_standalone_mount` 僅監聽結束與卸載選單，遺漏點擊圖示與「⚙️ 磁碟設定」、「📋 查看運行日誌」、「💾 立即儲存快照」等事件之缺陷，使其完整支援左鍵/雙擊開啟設定視窗與右鍵選單互動。
+- **修復服務停止或未安裝時系統匣圖示退回舊版像素方塊之缺陷 (Systray Icon Resource Loading Consistency)** (`src/tray/mod.rs`):
+  - 調整 `get_service_icon` 優先載入二進位檔 PE 資源中之品牌專屬高清圖示 (`Icon::from_resource(1, None)`)，不論服務為運行或停止狀態皆維持高品質自訂品牌圖示，僅在無內建資源時降級為像素方塊備援。
+- **支援非管理員 UI 透過 UAC 提權執行 Windows 系統服務操作 (UAC Elevation for In-App Service Actions)** (`src/vfs/mod.rs`, `src/ui/settings.rs`, `src/main.rs`):
+  - 新增 `vfs::run_elevated_action`，當一般權限執行的 UI 或系統匣點擊「註冊服務」、「啟動服務」、「停止服務」或「卸載服務」時，自動透過 `ShellExecuteExW` (`runas`) 發起 UAC 授權並等待執行完成，解決一般權限下呼叫 SCM 報錯 `ERROR_ACCESS_DENIED (os error 5)` 之權限障礙。
+- **修復 WiX MSI 安裝完成啟動命令與升級覆蓋鎖定問題 (WiX MSI LaunchApp & In-Place Upgrade Flow)** (`scripts/build-release.ps1`):
+  - 修正 MSI 安裝完成之 `LaunchApp` 自訂動作，由原本舊版的 `mount -s 2G -m R: -c lz4 --tray` 改為直接啟動 `rust_ram_disk.exe` 進入系統服務監控與常駐模式。
+  - 新增 `CloseRunningApp` 自訂動作，於升級或重新安裝前執行 `taskkill /F /IM rust_ram_disk.exe` 結束既有背景行程，避免執行檔被鎖定而導致檔案覆蓋失敗或要求重新開機。
+
 ## [0.2.2] - 2026-11-29
 
 ### Fixed
