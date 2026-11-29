@@ -6,6 +6,7 @@ use windows::Win32::Graphics::Gdi::{
     CreateFontW, GetSysColorBrush, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET,
     DEFAULT_PITCH, FF_DONTCARE, FW_BOLD, FW_NORMAL, HFONT, OUT_DEFAULT_PRECIS, SYS_COLOR_INDEX,
 };
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
@@ -289,6 +290,40 @@ pub fn save_config_to_registry(config: &SettingsConfig) {
     }
 }
 
+/// 載入應用程式視窗圖示 (優先自模組之 PE 資源 ID 1 載入大圖示與小圖示)
+pub unsafe fn load_app_icons(h_instance: HINSTANCE) -> (Option<HICON>, Option<HICON>) {
+    if h_instance.0.is_null() {
+        return (None, None);
+    }
+
+    let big = LoadImageW(
+        h_instance,
+        PCWSTR(1 as _),
+        IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON),
+        GetSystemMetrics(SM_CYICON),
+        LR_DEFAULTCOLOR | LR_SHARED,
+    )
+    .ok()
+    .map(|h| HICON(h.0));
+
+    let small = LoadImageW(
+        h_instance,
+        PCWSTR(1 as _),
+        IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON),
+        GetSystemMetrics(SM_CYSMICON),
+        LR_DEFAULTCOLOR | LR_SHARED,
+    )
+    .ok()
+    .map(|h| HICON(h.0));
+
+    let fallback_big = big.or_else(|| LoadIconW(h_instance, PCWSTR(1 as _)).ok());
+    let fallback_small = small.or(fallback_big);
+
+    (fallback_big, fallback_small)
+}
+
 /// 註冊設定視窗類別
 fn ensure_class_registered() {
     if CLASS_REGISTERED.load(Ordering::SeqCst) {
@@ -296,13 +331,21 @@ fn ensure_class_registered() {
     }
 
     unsafe {
+        let h_instance = match GetModuleHandleW(None) {
+            Ok(h) => HINSTANCE(h.0 as _),
+            Err(_) => HINSTANCE(std::ptr::null_mut()),
+        };
+        let (icon_big, icon_sm) = load_app_icons(h_instance);
+
         let class_name = w!("RustRAMDisk_SettingsWindowClass");
         let brush = GetSysColorBrush(SYS_COLOR_INDEX(15)); // COLOR_BTNFACE = 15
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(settings_wndproc),
-            hInstance: HINSTANCE(std::ptr::null_mut()),
+            hInstance: h_instance,
+            hIcon: icon_big.unwrap_or_default(),
+            hIconSm: icon_sm.unwrap_or_default(),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             hbrBackground: brush,
             lpszClassName: class_name,
@@ -337,6 +380,11 @@ pub fn show_settings_window(host_hwnd: HWND, current_config: &SettingsConfig) {
     let lang = Language::from_str_opt(current_config.language.as_deref());
 
     unsafe {
+        let h_instance = match GetModuleHandleW(None) {
+            Ok(h) => HINSTANCE(h.0 as _),
+            Err(_) => HINSTANCE(std::ptr::null_mut()),
+        };
+
         let screen_w = GetSystemMetrics(SM_CXSCREEN);
         let screen_h = GetSystemMetrics(SM_CYSCREEN);
         let width = 530;
@@ -356,13 +404,23 @@ pub fn show_settings_window(host_hwnd: HWND, current_config: &SettingsConfig) {
             height,
             HWND(std::ptr::null_mut()),
             None,
-            HINSTANCE(std::ptr::null_mut()),
+            h_instance,
             None,
         )
         .ok();
 
         if let Some(h) = hwnd {
             *win_guard = Some(SendHwnd(h));
+
+            // 明確發送 WM_SETICON 確保視窗標題列小圖示與工作列大圖示完整顯示
+            let (icon_big, icon_sm) = load_app_icons(h_instance);
+            if let Some(icon) = icon_big {
+                let _ = SendMessageW(h, WM_SETICON, WPARAM(ICON_BIG as usize), LPARAM(icon.0 as isize));
+            }
+            if let Some(icon) = icon_sm {
+                let _ = SendMessageW(h, WM_SETICON, WPARAM(ICON_SMALL as usize), LPARAM(icon.0 as isize));
+            }
+
             init_controls(h, current_config);
             let _ = ShowWindow(h, SW_SHOW);
             let _ = SetForegroundWindow(h);
@@ -1172,5 +1230,31 @@ unsafe extern "system" fn settings_wndproc(
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_load_app_icons_null_instance() {
+        unsafe {
+            let (big, sm) = load_app_icons(HINSTANCE(std::ptr::null_mut()));
+            assert!(big.is_none());
+            assert!(sm.is_none());
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn test_load_app_icons_current_module() {
+        unsafe {
+            if let Ok(h) = GetModuleHandleW(None) {
+                let h_instance = HINSTANCE(h.0 as _);
+                // 即使在單元測試環境，載入函式亦能安全處理並回傳 Option，不引發例外
+                let _ = load_app_icons(h_instance);
+            }
+        }
     }
 }

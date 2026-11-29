@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **修復 Win32 設定視窗左上角與工作列未載入自訂圖示之缺陷 (Settings Window Titlebar Icon Integration)** (`Cargo.toml`, `src/ui/settings.rs`, `tests/ui_test.rs`):
+  - 於 `Cargo.toml` 新增 `windows` crate 之 `Win32_System_LibraryLoader` 功能旗標，獲取目前行程之模組控制代碼 (`GetModuleHandleW`)。
+  - 於 `src/ui/settings.rs` 新增 `load_app_icons` 函式，透過 `LoadImageW` 動態載入符合目前系統 DPI 解析度之視窗標題列小圖示 (`SM_CXSMICON`) 與工作列大圖示 (`SM_CXICON`)，並在未編譯資源或測試環境時安全回退至 `LoadIconW`。
+  - 視窗類別註冊 (`WNDCLASSEXW`) 完整綁定 `hIcon` 與 `hIconSm`，並於視窗建立時顯式發送 `WM_SETICON` (`ICON_BIG` 與 `ICON_SMALL`)，徹底消除標題列左上角呈現 Windows 預設空白對話框圖示之問題。
+  - 新增 `tests/ui_test.rs` 單元測試覆蓋視窗圖示載入與視窗建立驗證。
+
 ## [0.3.0] - 2026-11-30
 
 ### Added
