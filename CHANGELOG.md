@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
 ### Added
 - **多國語系 (i18n) 支援 (Traditional Chinese & English)** (`src/i18n/mod.rs`, `src/ui/settings.rs`, `src/tray/mod.rs`, `src/service/mod.rs`):
   - 新增 `src/i18n` 模組，定義 `Language` 列舉支援繁體中文 (`zh-TW`) 與英文 (`en`)。
