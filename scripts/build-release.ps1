@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Rust RAM Disk 自動化發布打包腳本 (Build Release & Export Artifacts)
 
@@ -320,7 +320,7 @@ $WixXml = @"
 
     <!-- User Interface Configuration: WixUI_InstallDir (詢問安裝路徑與顯示安裝完成畫面) -->
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="安裝完成後立即啟動 Rust RAM Disk (掛載 R: 槽並常駐系統匣)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="安裝完成後立即啟動 Rust RAM Disk (常駐系統匣與服務監控)" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
 
     <UI>
@@ -337,15 +337,23 @@ $WixXml = @"
                Order="1">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed</Publish>
     </UI>
 
+    <!-- Pre-installation Cleanup: Terminate Running Instances to Prevent File Locking during Upgrade -->
+    <CustomAction Id="CloseRunningApp" 
+                  Directory="TARGETDIR" 
+                  ExeCommand="cmd.exe /c taskkill /F /IM rust_ram_disk.exe 2&gt;nul || exit 0" 
+                  Execute="immediate" 
+                  Return="ignore" />
+
     <!-- Post-installation Launch Action -->
     <CustomAction Id="LaunchApp" 
                   Directory="INSTALLFOLDER" 
-                  ExeCommand="&quot;[INSTALLFOLDER]rust_ram_disk.exe&quot; mount -s 2G -m R: -c lz4 --tray" 
+                  ExeCommand="&quot;[INSTALLFOLDER]rust_ram_disk.exe&quot;" 
                   Execute="immediate" 
                   Return="asyncNoWait" />
 
-    <!-- 針對命令列靜默安裝 (UILevel < 5) 自動執行啟動 -->
+    <!-- 針對升級與全新安裝進行流程編排 -->
     <InstallExecuteSequence>
+      <Custom Action="CloseRunningApp" Before="InstallValidate">NOT Installed OR REINSTALL OR UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="LaunchApp" After="InstallFinalize">NOT Installed AND UILevel &lt; 5</Custom>
     </InstallExecuteSequence>
   </Product>

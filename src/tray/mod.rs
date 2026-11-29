@@ -186,21 +186,20 @@ impl TrayManager {
         self.status_item.set_text(text);
     }
 
-    /// 獲取系統匣代表圖示 (優先載入二進位檔內建之專屬自訂圖示資源，若失敗或離線時提供備援狀態指示)
+    /// 獲取系統匣代表圖示 (優先載入二進位檔內建之專屬自訂圖示資源，若未編譯資源或平台不支援時提供備援狀態指示)
     pub fn get_service_icon(is_running: bool) -> Result<Icon, TrayError> {
-        if is_running {
-            #[cfg(windows)]
-            {
-                if let Ok(icon) = Icon::from_resource(1, None) {
-                    return Ok(icon);
-                }
+        #[cfg(windows)]
+        {
+            if let Ok(icon) = Icon::from_resource(1, None) {
+                return Ok(icon);
             }
-            let icon_rgba = Self::generate_service_running_icon_rgba(16, 16);
-            Ok(Icon::from_rgba(icon_rgba, 16, 16)?)
-        } else {
-            let icon_rgba = Self::generate_service_stopped_icon_rgba(16, 16);
-            Ok(Icon::from_rgba(icon_rgba, 16, 16)?)
         }
+        let icon_rgba = if is_running {
+            Self::generate_service_running_icon_rgba(16, 16)
+        } else {
+            Self::generate_service_stopped_icon_rgba(16, 16)
+        };
+        Ok(Icon::from_rgba(icon_rgba, 16, 16)?)
     }
 
     /// 生成服務正常運行之青藍色圖示

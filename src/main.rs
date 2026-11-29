@@ -615,10 +615,24 @@ fn run_systray_service_monitor() -> anyhow::Result<()> {
                     if event.id == toggle.id() {
                         if is_running {
                             println!("⏹️ 使用者自系統匣要求停止服務...");
-                            let _ = service::stop();
+                            let res = if !vfs::is_elevated() {
+                                vfs::run_elevated_action(&["service", "stop"]).map_err(|e| anyhow::anyhow!(e))
+                            } else {
+                                service::stop().map_err(|e| anyhow::anyhow!(e))
+                            };
+                            if let Err(e) = res {
+                                eprintln!("停止服務失敗: {}", e);
+                            }
                         } else {
                             println!("▶️ 使用者自系統匣要求啟動服務...");
-                            let _ = service::start();
+                            let res = if !vfs::is_elevated() {
+                                vfs::run_elevated_action(&["service", "start"]).map_err(|e| anyhow::anyhow!(e))
+                            } else {
+                                service::start().map_err(|e| anyhow::anyhow!(e))
+                            };
+                            if let Err(e) = res {
+                                eprintln!("啟動服務失敗: {}", e);
+                            }
                         }
                         let cur_state = service::query_status().unwrap_or(ServiceState::NotInstalled);
                         is_running = cur_state == ServiceState::Running;
@@ -627,7 +641,14 @@ fn run_systray_service_monitor() -> anyhow::Result<()> {
                 } else if let Some(ref restart_item) = tray_manager.service_restart_item {
                     if event.id == restart_item.id() {
                         println!("🔄 使用者自系統匣要求重啟服務...");
-                        let _ = service::restart();
+                        let res = if !vfs::is_elevated() {
+                            vfs::run_elevated_action(&["service", "restart"]).map_err(|e| anyhow::anyhow!(e))
+                        } else {
+                            service::restart().map_err(|e| anyhow::anyhow!(e))
+                        };
+                        if let Err(e) = res {
+                            eprintln!("重啟服務失敗: {}", e);
+                        }
                         let cur_state = service::query_status().unwrap_or(ServiceState::NotInstalled);
                         is_running = cur_state == ServiceState::Running;
                         tray_manager.update_service_status(&cfg.mount_point, &cfg.size, is_running);
@@ -699,15 +720,23 @@ fn run_standalone_mount(
     if tray {
         #[cfg(target_os = "windows")]
         {
+            use windows::core::w;
             use windows::Win32::UI::WindowsAndMessaging::{
-                DispatchMessageW, MsgWaitForMultipleObjects, PeekMessageW,
-                TranslateMessage, MSG, PM_REMOVE, QS_ALLINPUT,
+                DispatchMessageW, MessageBoxW, MsgWaitForMultipleObjects, PeekMessageW,
+                TranslateMessage, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MSG,
+                PM_REMOVE, QS_ALLINPUT,
             };
 
             let tray_manager =
                 TrayManager::new_standalone_mode("Rust RAM Disk", &current_norm_mount, &current_size)?;
             let menu_channel = muda::MenuEvent::receiver();
+            let tray_channel = tray_icon::TrayIconEvent::receiver();
             let mut running = true;
+
+            let open_settings = || {
+                let st_cfg: SettingsConfig = ServiceConfig::load().into();
+                settings::show_settings_window(windows::Win32::Foundation::HWND(std::ptr::null_mut()), &st_cfg);
+            };
 
             while running && mount_handle.is_alive() {
                 let mut msg = MSG::default();
@@ -715,6 +744,23 @@ fn run_standalone_mount(
                     unsafe {
                         let _ = TranslateMessage(&msg);
                         DispatchMessageW(&msg);
+                    }
+                }
+
+                while let Ok(tray_event) = tray_channel.try_recv() {
+                    match tray_event {
+                        tray_icon::TrayIconEvent::Click {
+                            button: tray_icon::MouseButton::Left,
+                            button_state: tray_icon::MouseButtonState::Up,
+                            ..
+                        }
+                        | tray_icon::TrayIconEvent::DoubleClick {
+                            button: tray_icon::MouseButton::Left,
+                            ..
+                        } => {
+                            open_settings();
+                        }
+                        _ => {}
                     }
                 }
 
@@ -727,6 +773,55 @@ fn run_standalone_mount(
                     {
                         running = false;
                         break;
+                    } else if event.id == tray_manager.settings_item.id() {
+                        open_settings();
+                    } else if event.id == tray_manager.view_logs_item.id() {
+                        global_logger().open_in_viewer();
+                    } else if event.id == tray_manager.snapshot_item.id() {
+                        if let Some(ref img_path) = current_image {
+                            println!("💾 正在儲存獨立掛載之磁碟快照: {:?}...", img_path);
+                            match ImagePersistence::save_drive_snapshot(
+                                &current_norm_mount,
+                                img_path,
+                                current_compress.into(),
+                            ) {
+                                Ok(count) => {
+                                    println!("✅ 快照儲存完成！已儲存 {} 個項目。", count);
+                                    let msg = format!("虛擬磁碟快照已成功儲存！共包含 {} 個檔案/目錄。", count);
+                                    let wide_msg: Vec<u16> = msg.encode_utf16().chain(std::iter::once(0)).collect();
+                                    unsafe {
+                                        MessageBoxW(
+                                            None,
+                                            windows::core::PCWSTR(wide_msg.as_ptr()),
+                                            w!("Rust RAM Disk"),
+                                            MB_ICONINFORMATION | MB_OK,
+                                        );
+                                    }
+                                }
+                                Err(e) => {
+                                    println!("❌ 儲存快照失敗: {}", e);
+                                    let err_msg = format!("儲存快照失敗: {}", e);
+                                    let wide_err: Vec<u16> = err_msg.encode_utf16().chain(std::iter::once(0)).collect();
+                                    unsafe {
+                                        MessageBoxW(
+                                            None,
+                                            windows::core::PCWSTR(wide_err.as_ptr()),
+                                            w!("快照失敗"),
+                                            MB_ICONERROR | MB_OK,
+                                        );
+                                    }
+                                }
+                            }
+                        } else {
+                            unsafe {
+                                MessageBoxW(
+                                    None,
+                                    w!("目前磁碟機未指定映像檔 (Image Path)，無法儲存快照。"),
+                                    w!("Rust RAM Disk"),
+                                    MB_ICONWARNING | MB_OK,
+                                );
+                            }
+                        }
                     }
                 }
 

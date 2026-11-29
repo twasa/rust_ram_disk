@@ -262,6 +262,85 @@ pub fn relaunch_elevated_with_args(args: &[&str]) -> Result<(), VfsError> {
     Ok(())
 }
 
+/// 以 Windows 管理員權限 (UAC 提權) 執行子行程，並等待其執行完成
+#[cfg(target_os = "windows")]
+pub fn run_elevated_action(args: &[&str]) -> Result<(), VfsError> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
+    let exe = std::env::current_exe().map_err(VfsError::ProcessLaunch)?;
+    let args_str = args
+        .iter()
+        .map(|a| {
+            if a.contains(' ') {
+                format!("\"{}\"", a)
+            } else {
+                a.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let wide_exe: Vec<u16> = exe
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let wide_args: Vec<u16> = args_str.encode_utf16().chain(std::iter::once(0)).collect();
+    let wide_verb: Vec<u16> = "runas\0".encode_utf16().collect();
+
+    let exe_dir = exe.parent().map(|p| {
+        p.to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<u16>>()
+    });
+
+    let mut sei = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        hwnd: Default::default(),
+        lpVerb: PCWSTR(wide_verb.as_ptr()),
+        lpFile: PCWSTR(wide_exe.as_ptr()),
+        lpParameters: PCWSTR(wide_args.as_ptr()),
+        lpDirectory: exe_dir.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
+        nShow: SW_HIDE.0 as i32,
+        ..Default::default()
+    };
+
+    unsafe {
+        ShellExecuteExW(&mut sei).map_err(|e| {
+            VfsError::ProcessLaunch(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("使用者取消 UAC 提權授權或提權啟動失敗: {}", e),
+            ))
+        })?;
+
+        if !sei.hProcess.is_invalid() {
+            let _ = WaitForSingleObject(sei.hProcess, 30_000);
+            let mut exit_code: u32 = 0;
+            let _ = GetExitCodeProcess(sei.hProcess, &mut exit_code);
+            let _ = CloseHandle(sei.hProcess);
+            if exit_code != 0 {
+                return Err(VfsError::ProcessLaunch(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    format!("提權子程序執行失敗 (結束代碼: {})", exit_code),
+                )));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn run_elevated_action(_args: &[&str]) -> Result<(), VfsError> {
+    Ok(())
+}
+
 #[cfg(not(target_os = "windows"))]
 pub fn relaunch_elevated() -> Result<(), VfsError> {
     Ok(())
