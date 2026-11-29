@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 建置腳本全面整合 `BuildCore.psm1` 核心模組，統一版號讀取、環境修補與 SHA256SUMS.txt 計算。
   - GitHub Actions CI/CD 工作流重構，採用共通 Composite Actions (`./common/actions/setup-rust` 與 `./common/actions/code-sign`)。
 
+### Fixed
+- **修復數位代碼簽署呼叫參數與 TrustedPublisher 信任支援 (Code Signing & Trust Alignment)** (`common/`):
+  - 更新 `rust-common` 子模組，修正 `BuildCore.psm1` 呼叫代碼簽章參數匹配問題，確保產物 Authenticode 數位簽名正確寫入。
+  - 支援自動配置 `TrustedPublisher`（受信任發行者）與 `LocalMachine` 電腦層級信任，徹底消除 MSI 安裝時之 UAC 未知發行者黃色警告。
+
 ## [0.2.3] - 2026-11-29
 
 ### Fixed
