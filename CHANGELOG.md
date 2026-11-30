@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
 ### Added
 - **支援 RAM Disk 掛載時自動建立自訂多目錄功能 (Auto Directory Initialization on Mount)** (`src/service/mod.rs`, `src/ui/settings.rs`, `src/i18n/mod.rs`, `src/main.rs`, `tests/service_test.rs`, `tests/ui_test.rs`):
   - 核心服務模組新增 `service::auto_create_directories`，於虛擬磁碟完成掛載且完成快照還原後，自動建立自訂目錄清單。
