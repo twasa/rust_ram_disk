@@ -24,11 +24,23 @@ fn test_service_config_serialization() {
         image_path: Some("C:\\data\\ramdisk.img".to_string()),
         auto_start: true,
         language: Some("zh-TW".to_string()),
+        auto_create_dirs: vec!["Temp".to_string(), "Cache".to_string()],
     };
 
     let json = serde_json::to_string_pretty(&cfg).unwrap();
     let loaded: ServiceConfig = serde_json::from_str(&json).unwrap();
     assert_eq!(cfg, loaded);
+
+    // 測試向下相容：若舊版 config.json 無 auto_create_dirs 欄位，應反序列化為空清單
+    let legacy_json = r#"{
+        "mount_point": "R:",
+        "size": "2G",
+        "compress": "lz4",
+        "image_path": null,
+        "auto_start": true
+    }"#;
+    let legacy_loaded: ServiceConfig = serde_json::from_str(legacy_json).unwrap();
+    assert_eq!(legacy_loaded.auto_create_dirs, Vec::<String>::new());
 }
 
 #[test]
@@ -40,6 +52,7 @@ fn test_service_config_to_settings_config_conversion() {
         image_path: None,
         auto_start: true,
         language: Some("en".to_string()),
+        auto_create_dirs: vec!["Workspace".to_string()],
     };
 
     let settings_cfg: SettingsConfig = svc_cfg.clone().into();
@@ -49,9 +62,41 @@ fn test_service_config_to_settings_config_conversion() {
     assert_eq!(settings_cfg.image_path, None);
     assert!(settings_cfg.auto_start);
     assert_eq!(settings_cfg.language, Some("en".to_string()));
+    assert_eq!(settings_cfg.auto_create_dirs, vec!["Workspace".to_string()]);
 
     let roundtrip: ServiceConfig = settings_cfg.into();
     assert_eq!(svc_cfg, roundtrip);
+}
+
+#[test]
+fn test_auto_create_directories() {
+    let temp_dir = std::env::temp_dir().join(format!(
+        "rust_ram_disk_test_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::create_dir_all(&temp_dir);
+
+    let dirs = vec![
+        "Temp".to_string(),
+        "Cache/Browser".to_string(),
+        "  Logs  ".to_string(),
+        "\\Downloads\\Sub".to_string(),
+        "../illegal".to_string(), // should be skipped due to ..
+        "".to_string(),          // empty, should be skipped
+    ];
+
+    let created = service::auto_create_directories(&temp_dir, &dirs);
+    assert_eq!(created.len(), 4);
+    assert!(temp_dir.join("Temp").is_dir());
+    assert!(temp_dir.join("Cache").join("Browser").is_dir());
+    assert!(temp_dir.join("Logs").is_dir());
+    assert!(temp_dir.join("Downloads").join("Sub").is_dir());
+    assert!(!temp_dir.join("illegal").exists());
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
 }
 
 #[test]

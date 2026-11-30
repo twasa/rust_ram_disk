@@ -34,6 +34,7 @@ const ID_APPLY_BTN: u16 = 107;
 const ID_CANCEL_BTN: u16 = 108;
 const ID_STATUS_LABEL: u16 = 109;
 const ID_LANG_COMBO: u16 = 110;
+const ID_AUTODIRS_EDIT: u16 = 111;
 
 const ID_SVC_INSTALL_START_BTN: u16 = 120;
 const ID_SVC_START_BTN: u16 = 121;
@@ -49,6 +50,7 @@ pub struct SettingsConfig {
     pub image_path: Option<String>,
     pub auto_start: bool,
     pub language: Option<String>,
+    pub auto_create_dirs: Vec<String>,
 }
 
 impl From<ServiceConfig> for SettingsConfig {
@@ -60,6 +62,7 @@ impl From<ServiceConfig> for SettingsConfig {
             image_path: s.image_path,
             auto_start: s.auto_start,
             language: s.language,
+            auto_create_dirs: s.auto_create_dirs,
         }
     }
 }
@@ -73,6 +76,7 @@ impl From<SettingsConfig> for ServiceConfig {
             image_path: s.image_path,
             auto_start: s.auto_start,
             language: s.language,
+            auto_create_dirs: s.auto_create_dirs,
         }
     }
 }
@@ -112,6 +116,7 @@ pub fn load_config_from_registry(
         image_path: default_image.map(|s| s.to_string()),
         auto_start: false,
         language: None,
+        auto_create_dirs: Vec::new(),
     };
 
     unsafe {
@@ -169,6 +174,13 @@ pub fn load_config_from_registry(
                 if !l.is_empty() {
                     config.language = Some(l);
                 }
+            }
+            if let Some(d) = read_string(w!("AutoCreateDirs")) {
+                config.auto_create_dirs = d
+                    .split(|c| c == ';' || c == ',' || c == '\n' || c == '\r')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
             }
 
             let mut auto_dw = 0u32;
@@ -239,6 +251,8 @@ pub fn save_config_to_registry(config: &SettingsConfig) {
             if let Some(ref lang) = config.language {
                 write_string(w!("Language"), lang);
             }
+            let dirs_joined = config.auto_create_dirs.join(";");
+            write_string(w!("AutoCreateDirs"), &dirs_joined);
 
             let auto_dw: u32 = if config.auto_start { 1 } else { 0 };
             let _ = RegSetValueExW(
@@ -388,7 +402,7 @@ pub fn show_settings_window(host_hwnd: HWND, current_config: &SettingsConfig) {
         let screen_w = GetSystemMetrics(SM_CXSCREEN);
         let screen_h = GetSystemMetrics(SM_CYSCREEN);
         let width = 530;
-        let height = 640;
+        let height = 660;
         let x = (screen_w - width) / 2;
         let y = (screen_h - height) / 2;
 
@@ -524,7 +538,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         15,
         95,
         485,
-        280,
+        315,
         hwnd,
         None,
         HINSTANCE(std::ptr::null_mut()),
@@ -777,6 +791,44 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
     let lang_cur_idx = if lang == Language::En { 1 } else { 0 };
     SendMessageW(cb_lang, CB_SETCURSEL, WPARAM(lang_cur_idx), LPARAM(0));
 
+    // 自動建立目錄 (Auto Create Directories)
+    let wide_lbl_dirs: Vec<u16> = lang.ui_lbl_autodirs().encode_utf16().chain(std::iter::once(0)).collect();
+    let lbl_dirs = CreateWindowExW(
+        WINDOW_EX_STYLE::default(),
+        w!("STATIC"),
+        PCWSTR(wide_lbl_dirs.as_ptr()),
+        WS_CHILD | WS_VISIBLE,
+        30,
+        284,
+        140,
+        22,
+        hwnd,
+        None,
+        HINSTANCE(std::ptr::null_mut()),
+        None,
+    )
+    .unwrap_or_default();
+    set_ctrl_font(lbl_dirs, false);
+
+    let default_dirs = config.auto_create_dirs.join("; ");
+    let wide_def_dirs: Vec<u16> = default_dirs.encode_utf16().chain(std::iter::once(0)).collect();
+    let ed_dirs = CreateWindowExW(
+        WINDOW_EX_STYLE::default(),
+        w!("EDIT"),
+        PCWSTR(wide_def_dirs.as_ptr()),
+        WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+        175,
+        282,
+        295,
+        24,
+        hwnd,
+        HMENU(ID_AUTODIRS_EDIT as _),
+        HINSTANCE(std::ptr::null_mut()),
+        None,
+    )
+    .unwrap_or_default();
+    set_ctrl_font(ed_dirs, false);
+
     // 開機自動啟動 Checkbox
     let wide_chk_boot: Vec<u16> = lang.ui_chk_autostart().encode_utf16().chain(std::iter::once(0)).collect();
     let chk_boot = CreateWindowExW(
@@ -785,7 +837,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_chk_boot.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
         30,
-        284,
+        316,
         440,
         24,
         hwnd,
@@ -807,9 +859,9 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_lbl_note.as_ptr()),
         WS_CHILD | WS_VISIBLE,
         30,
-        314,
+        346,
         440,
-        35,
+        50,
         hwnd,
         None,
         HINSTANCE(std::ptr::null_mut()),
@@ -826,9 +878,9 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_gb3.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_GROUPBOX as u32),
         15,
-        365,
+        420,
         485,
-        150,
+        140,
         hwnd,
         None,
         HINSTANCE(std::ptr::null_mut()),
@@ -845,9 +897,9 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_svc_text.as_ptr()),
         WS_CHILD | WS_VISIBLE,
         30,
-        390,
+        443,
         455,
-        30,
+        26,
         hwnd,
         HMENU(ID_SVC_STATUS_LABEL as _),
         HINSTANCE(std::ptr::null_mut()),
@@ -864,7 +916,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_btn_svc_install.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         30,
-        425,
+        475,
         140,
         32,
         hwnd,
@@ -882,7 +934,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_btn_svc_start.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         180,
-        425,
+        475,
         95,
         32,
         hwnd,
@@ -900,7 +952,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_btn_svc_stop.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         285,
-        425,
+        475,
         95,
         32,
         hwnd,
@@ -918,7 +970,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_btn_svc_uninst.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         390,
-        425,
+        475,
         95,
         32,
         hwnd,
@@ -936,7 +988,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_lbl_svc_hint.as_ptr()),
         WS_CHILD | WS_VISIBLE,
         30,
-        465,
+        518,
         455,
         22,
         hwnd,
@@ -955,7 +1007,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_btn_apply.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
         260,
-        535,
+        580,
         140,
         36,
         hwnd,
@@ -973,7 +1025,7 @@ unsafe fn init_controls(hwnd: HWND, config: &SettingsConfig) {
         PCWSTR(wide_btn_cancel.as_ptr()),
         WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         410,
-        535,
+        580,
         90,
         36,
         hwnd,
@@ -1031,6 +1083,17 @@ unsafe fn read_current_dialog_config(hwnd: HWND) -> SettingsConfig {
     let raw_img = String::from_utf16_lossy(&img_buf[..img_len]).trim().to_string();
     let image_opt = if raw_img.is_empty() { None } else { Some(raw_img) };
 
+    let ed_dirs = GetDlgItem(hwnd, ID_AUTODIRS_EDIT as _).unwrap_or_default();
+    let mut dirs_buf = [0u16; 1024];
+    GetWindowTextW(ed_dirs, &mut dirs_buf);
+    let dirs_len = dirs_buf.iter().position(|&c| c == 0).unwrap_or(dirs_buf.len());
+    let raw_dirs = String::from_utf16_lossy(&dirs_buf[..dirs_len]);
+    let auto_dirs: Vec<String> = raw_dirs
+        .split(|c| c == ';' || c == ',' || c == '\n' || c == '\r')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
     let chk = GetDlgItem(hwnd, ID_AUTOSTART_CHECK as _).unwrap_or_default();
     let is_checked = SendMessageW(chk, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 == 1;
 
@@ -1041,6 +1104,7 @@ unsafe fn read_current_dialog_config(hwnd: HWND) -> SettingsConfig {
         image_path: image_opt,
         auto_start: is_checked,
         language: Some(lang_str),
+        auto_create_dirs: auto_dirs,
     }
 }
 

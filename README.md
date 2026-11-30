@@ -17,11 +17,16 @@
 - **動態稀疏分頁（Sparse Memory Paging）**：未寫入區塊不佔用實體 RAM，寫入時按需（On-Demand）配置記憶體分頁。
 - **透明壓縮（LZ4 Compression）**：可選區塊級即時壓縮，大幅節省實體 RAM 佔用（可達 5x~45x 記憶體節省）並提升整體快取容量。
 - **持久化快照（Snapshot & Image Persistence）**：支援一鍵或排程將記憶體狀態同步寫入 SSD 映像檔（`.img`），下次啟動時無縫載入。
+- **掛載自動建立多目錄 (Auto Directory Initialization)**：
+  - 支援於虛擬磁碟掛載就緒且快照還原後，自動建立自訂的多層目錄結構（如 `Temp;Cache;Logs;Build`）。
+  - Win32 原生設定視窗提供專屬輸入欄位（支援分號 `;`、逗號 `,` 或換行分隔），並持久化儲存至登錄檔與服務設定。
+  - CLI 支援 `--auto-create-dirs` 參數（例如 `service install` 或 `mount` 加上 `--auto-create-dirs "Temp;Cache;Logs"`）。
+  - 內建路徑防越界（Path Traversal Guardrails）安全機制，杜絕包含 `..` 或非法磁碟區跳脫路徑。
 - **系統匣整合與原生設定介面（Windows Systray & Settings UI）**：
   - 右下角常駐圖示，即時顯示磁碟機代號、記憶體容量與服務運行狀態（運行中為青藍色，離線為橘黃色）。
   - **純 Win32 原生設定視窗**：左鍵點擊圖示或右鍵點選「⚙️ 系統服務與磁碟設定」即可叫出設定介面，零額外 GUI 依賴、瞬間啟動。
   - **系統服務與磁碟一體化管理**：介面直接提供「🚀 註冊並啟動服務」、「▶️ 啟動服務」、「⏹️ 停止服務」、「🗑️ 卸載服務」與狀態即時指示。
-  - **動態重新配置（Apply & Remount）**：可於運作中即時切換磁碟機代號（`R:`, `S:`, `T:` 等）、變更容量（`512M` 至 `64G` 或自訂）、切換壓縮演算法（LZ4 / None）、選擇快照映像檔路徑，以及勾選「開機自動背景啟動」。
+  - **動態重新配置（Apply & Remount）**：可於運作中即時切換磁碟機代號（`R:`, `S:`, `T:` 等）、變更容量（`512M` 至 `64G` 或自訂）、切換壓縮演算法（LZ4 / None）、選擇快照映像檔路徑、**設定自動建立目錄清單（以分號 `;` 區隔）**，以及勾選「開機自動背景啟動」。
   - **安全熱切換**：套用時自動儲存現有快照至映像檔、重啟服務並以新參數無縫重掛，隨後即時更新系統匣狀態與 Windows 檔案總管。
   - **快速選單**：右鍵選單提供即時快照存檔、服務啟動/停止/重啟，以及「關閉監控面板（磁碟保持常駐）」。
 
@@ -102,8 +107,8 @@ cargo run --release
 
 ### Windows 系統服務管理指令
 ```powershell
-# 註冊並立即啟動系統服務 (預設掛載 R:，容量 2G，啟用 LZ4 壓縮與開機自啟)
-cargo run --release -- service install -m R: -s 2G -c lz4 --auto-start --start-now
+# 註冊並立即啟動系統服務 (預設掛載 R:，容量 2G，啟用 LZ4 壓縮與開機自啟，並自動建立指定目錄)
+cargo run --release -- service install -m R: -s 2G -c lz4 --auto-create-dirs "Temp;Cache;Logs" --auto-start --start-now
 
 # 查詢服務狀態
 cargo run --release -- service status
@@ -135,8 +140,8 @@ cargo run --release -- benchmark -s 512M -c lz4
 
 ### 傳統本機臨時掛載 (非服務模式)
 ```powershell
-# 建立 2GB RAM Disk，預設掛載 R:，啟用 LZ4 壓縮與系統匣圖示
-cargo run --release -- mount -s 2G -m R: -c lz4 --tray
+# 建立 2GB RAM Disk，預設掛載 R:，啟用 LZ4 壓縮與系統匣圖示，並自動建立目錄
+cargo run --release -- mount -s 2G -m R: -c lz4 --auto-create-dirs "Temp;Cache;Logs" --tray
 
 # 搭配快照檔案（啟動時自動載入，結束時自動回存）
 cargo run --release -- mount -s 4G -m R: -i D:\backup\ramdisk.img --tray

@@ -25,6 +25,7 @@ fn test_settings_window_icon_configuration() {
             image_path: None,
             auto_start: false,
             language: Some("zh-TW".to_string()),
+            auto_create_dirs: Vec::new(),
         };
 
         // 呼叫 show_settings_window
