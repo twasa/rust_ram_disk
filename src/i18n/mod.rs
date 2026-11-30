@@ -212,6 +212,13 @@ impl Language {
         }
     }
 
+    pub fn ui_lbl_autodirs(&self) -> &'static str {
+        match self {
+            Language::ZhTw => "自動建立目錄 (用分號或逗號區隔):",
+            Language::En => "Auto Create Dirs (split by ';' or ','):",
+        }
+    }
+
     pub fn ui_chk_autostart(&self) -> &'static str {
         match self {
             Language::ZhTw => "隨 Windows 開機自動背景啟動 (服務設為 AutoStart + Systray 常駐)",

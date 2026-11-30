@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **支援 RAM Disk 掛載時自動建立自訂多目錄功能 (Auto Directory Initialization on Mount)** (`src/service/mod.rs`, `src/ui/settings.rs`, `src/i18n/mod.rs`, `src/main.rs`, `tests/service_test.rs`, `tests/ui_test.rs`):
+  - 核心服務模組新增 `service::auto_create_directories`，於虛擬磁碟完成掛載且完成快照還原後，自動建立自訂目錄清單。
+  - 內建嚴謹之路徑防越界（Path Traversal Guardrails）與非法磁碟區檢核，自動防範 `..` 或跳脫根目錄之非法路徑。
+  - Win32 原生設定視窗擴充「自動建立目錄 (Auto Create Directories)」輸入欄位，支援以分號 `;`、逗號 `,` 或換行多重分隔，並同步保存至 Windows 登錄檔 (`AutoCreateDirs`) 與全域 `config.json`。
+  - CLI 指令（`service install` 與 `mount`）新增 `--auto-create-dirs` 選項，支援命令列批次指定開機或掛載初始化目錄。
+  - 新增中英文 i18n 多國語系標籤支援與完整單元測試。
+
 ## [0.3.1] - 2026-11-30
 
 ### Fixed

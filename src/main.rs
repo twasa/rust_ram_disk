@@ -76,6 +76,10 @@ enum Commands {
         /// 啟用 Windows 系統匣圖示
         #[arg(long, default_value_t = true)]
         tray: bool,
+
+        /// 掛載後自動建立之子目錄 (以分號 ';' 或逗號 ',' 分隔)
+        #[arg(long)]
+        auto_create_dirs: Option<String>,
     },
 
     /// 執行記憶體儲存引擎讀寫效能與 IOPS 基準測試
@@ -120,6 +124,10 @@ enum ServiceSubcommands {
         /// 註冊後是否立即啟動服務
         #[arg(long, default_value_t = true)]
         start_now: bool,
+
+        /// 掛載後自動建立之子目錄 (以分號 ';' 或逗號 ',' 分隔)
+        #[arg(long)]
+        auto_create_dirs: Option<String>,
     },
 
     /// 解除註冊並移除 Windows 系統服務
@@ -200,6 +208,7 @@ fn main() -> anyhow::Result<()> {
                 image,
                 auto_start,
                 start_now,
+                auto_create_dirs,
             } => {
                 #[cfg(target_os = "windows")]
                 if !vfs::is_elevated() {
@@ -208,6 +217,16 @@ fn main() -> anyhow::Result<()> {
                     return Ok(());
                 }
 
+                let dirs: Vec<String> = auto_create_dirs
+                    .as_deref()
+                    .map(|s| {
+                        s.split(|c| c == ';' || c == ',' || c == '\n' || c == '\r')
+                            .map(|x| x.trim().to_string())
+                            .filter(|x| !x.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
                 let cfg = ServiceConfig {
                     mount_point,
                     size,
@@ -215,6 +234,7 @@ fn main() -> anyhow::Result<()> {
                     image_path: image,
                     auto_start,
                     language: None,
+                    auto_create_dirs: dirs,
                 };
                 println!("🚀 正在註冊 Rust RAM Disk Windows 系統服務...");
                 println!("   磁碟代號: {}", cfg.mount_point);
@@ -378,8 +398,18 @@ fn main() -> anyhow::Result<()> {
             compress,
             image,
             tray,
+            auto_create_dirs,
         }) => {
-            run_standalone_mount(&size, &mount_point, compress, image, tray)?;
+            let dirs: Vec<String> = auto_create_dirs
+                .as_deref()
+                .map(|s| {
+                    s.split(|c| c == ';' || c == ',' || c == '\n' || c == '\r')
+                        .map(|x| x.trim().to_string())
+                        .filter(|x| !x.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            run_standalone_mount(&size, &mount_point, compress, image, tray, &dirs)?;
         }
 
         // ===================================================================
@@ -685,6 +715,7 @@ fn run_standalone_mount(
     compress: CliCompression,
     image: Option<PathBuf>,
     tray: bool,
+    auto_create_dirs: &[String],
 ) -> anyhow::Result<()> {
     let capacity = parse_size(size).map_err(|e| anyhow::anyhow!(e))?;
     let norm_mount = vfs::normalize_mount_point(mount_point).map_err(|e| anyhow::anyhow!(e))?;
@@ -721,6 +752,13 @@ fn run_standalone_mount(
     if let Some(ref img_path) = current_image {
         if img_path.exists() {
             let _ = ImagePersistence::restore_drive_snapshot(img_path, &current_norm_mount);
+        }
+    }
+
+    if !auto_create_dirs.is_empty() {
+        let created = service::auto_create_directories(&current_norm_mount, auto_create_dirs);
+        if !created.is_empty() {
+            println!("📁 已自動建立 {} 個目錄: {:?}", created.len(), created);
         }
     }
 

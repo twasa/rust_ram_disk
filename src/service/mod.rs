@@ -93,6 +93,8 @@ pub struct ServiceConfig {
     pub auto_start: bool,
     #[serde(default)]
     pub language: Option<String>,
+    #[serde(default)]
+    pub auto_create_dirs: Vec<String>,
 }
 
 impl Default for ServiceConfig {
@@ -104,6 +106,7 @@ impl Default for ServiceConfig {
             image_path: None,
             auto_start: true,
             language: None,
+            auto_create_dirs: Vec::new(),
         }
     }
 }
@@ -158,6 +161,35 @@ pub fn parse_size_bytes(input: &str) -> Result<u64, String> {
         .map_err(|e| format!("Invalid number '{}': {}", num_part, e))?;
 
     Ok(number * unit)
+}
+
+/// 在指定掛載點下自動建立設定的子目錄清單
+pub fn auto_create_directories<P: AsRef<Path>>(mount_point: P, dirs: &[String]) -> Vec<PathBuf> {
+    let mut created = Vec::new();
+    let root = mount_point.as_ref();
+    for dir_spec in dirs {
+        let trimmed = dir_spec.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // 清除開頭的斜線或磁碟機前綴，防範被解析為絕對路徑或根目錄
+        let sanitized = trimmed
+            .trim_start_matches(|c| c == '\\' || c == '/')
+            .replace('/', "\\");
+        if sanitized.is_empty() {
+            continue;
+        }
+        // 安全檢查：不允許目錄跳脫 (..)
+        let path = Path::new(&sanitized);
+        if path.components().any(|c| c == std::path::Component::ParentDir) {
+            continue;
+        }
+        let target = root.join(&sanitized);
+        if let Ok(()) = fs::create_dir_all(&target) {
+            created.push(target);
+        }
+    }
+    created
 }
 
 // ---------------------------------------------------------------------------
@@ -571,6 +603,25 @@ unsafe extern "system" fn service_main_entry(
                 None,
             );
             let _ = ImagePersistence::restore_drive_snapshot(&img_path, &config.mount_point);
+        }
+    }
+
+    // 3.5. 掛載成功後自動建立使用者定義之子目錄清單
+    if !config.auto_create_dirs.is_empty() {
+        let created = auto_create_directories(&config.mount_point, &config.auto_create_dirs);
+        if !created.is_empty() {
+            app_logger.log(
+                "INFO",
+                "service",
+                "auto_create_dirs",
+                &format!(
+                    "已在 {} 自動建立 {} 個子目錄: {:?}",
+                    config.mount_point,
+                    created.len(),
+                    created
+                ),
+                None,
+            );
         }
     }
 
