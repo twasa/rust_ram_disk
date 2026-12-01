@@ -275,7 +275,7 @@ $WixXml = @"
       <Component Id="ApplicationShortcuts" Guid="{C1D2E3F4-7777-4A5B-8C7D-0E1F2A3B4C5D}">
         <Shortcut Id="AppStartMenuShortcut"
                   Name="Rust RAM Disk"
-                  Description="Launch Rust RAM Disk (System Tray & Windows Service Monitor)"
+                  Description="Launch Rust RAM Disk (System Tray &amp; Windows Service Monitor)"
                   Target="[INSTALLFOLDER]rust_ram_disk.exe"
                   WorkingDirectory="INSTALLFOLDER"
                   Icon="AppIcon.ico" />
@@ -296,7 +296,7 @@ $WixXml = @"
       <Component Id="DesktopShortcutComponent" Guid="{C1D2E3F4-8888-4A5B-8C7D-0E1F2A3B4C5D}">
         <Shortcut Id="AppDesktopShortcut"
                   Name="Rust RAM Disk"
-                  Description="Launch Rust RAM Disk (System Tray & Windows Service Monitor)"
+                  Description="Launch Rust RAM Disk (System Tray &amp; Windows Service Monitor)"
                   Target="[INSTALLFOLDER]rust_ram_disk.exe"
                   WorkingDirectory="INSTALLFOLDER"
                   Icon="AppIcon.ico" />
