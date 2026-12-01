@@ -152,3 +152,20 @@ cargo run --release -- mount -s 4G -m R: -i D:\backup\ramdisk.img --tray
 專案內建完整的 GitHub Actions 自動化工作流程：
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：每次推送至 `main` 或開立 PR 時，自動在 `windows-latest` 執行單元測試、編譯與 MSI 打包驗證。
 - [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送語意化版本標籤（例如 `git tag v0.1.0 && git push origin v0.1.0`）或於 GitHub Actions 手動觸發時，自動編譯官方正式發行版、封裝繁體中文單一 MSI 安裝套件、計算 `SHA256SUMS.txt` 並自動發布至 GitHub Releases。
+
+---
+
+## 🔒 Code Signing Policy & Privacy
+
+### Code Signing Policy
+- **Build Transparency:** Official Windows release binaries and `.msi` installers are built reproducibly on GitHub-hosted Actions runners directly from tagged commits in this public repository.
+- **Privacy & Network Guarantee:** This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+- **Team Roles:**
+  - Maintainer / Author / Approver: William Wang (`@twasa`)
+- **Signing Infrastructure:** For SignPath-signed releases, free code signing is provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See [`CODE_SIGNING.md`](CODE_SIGNING.md) for local signing details.
+
+### Privacy Policy
+Rust RAM Disk runs strictly locally and does not collect or transmit any personal data or telemetry. See [`PRIVACY.md`](PRIVACY.md) for the full Privacy Policy.
+
+### License
+This project is licensed under the **MIT License** — see [`LICENSE`](LICENSE) for details.
