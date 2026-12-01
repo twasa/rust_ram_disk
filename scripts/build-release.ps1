@@ -203,8 +203,8 @@ $WixXml = @"
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" 
            Name="Rust RAM Disk" 
-           Language="1028" 
-           Codepage="950"
+           Language="1033" 
+           Codepage="1252"
            Version="$Version.0" 
            Manufacturer="William Wang" 
            UpgradeCode="{E7D8A90B-4F12-4B6C-8D3E-9A5C7B1E3F5A}">
@@ -275,14 +275,14 @@ $WixXml = @"
       <Component Id="ApplicationShortcuts" Guid="{C1D2E3F4-7777-4A5B-8C7D-0E1F2A3B4C5D}">
         <Shortcut Id="AppStartMenuShortcut"
                   Name="Rust RAM Disk"
-                  Description="啟動 Rust RAM Disk (系統匣常駐與 Windows 系統服務監控)"
+                  Description="Launch Rust RAM Disk (System Tray &amp; Windows Service Monitor)"
                   Target="[INSTALLFOLDER]rust_ram_disk.exe"
                   WorkingDirectory="INSTALLFOLDER"
                   Icon="AppIcon.ico" />
                   
         <Shortcut Id="InstallDriverShortcut"
-                  Name="安裝或修復 WinFsp 核心驅動"
-                  Description="安裝或更新 WinFsp 核心驅動程式 (winfsp-installer.msi)"
+                  Name="Install or Repair WinFsp Driver"
+                  Description="Install or repair the WinFsp kernel driver (winfsp-installer.msi)"
                   Target="[SystemFolder]msiexec.exe"
                   Arguments="/i &quot;[INSTALLFOLDER]winfsp-installer.msi&quot;"
                   WorkingDirectory="INSTALLFOLDER" />
@@ -296,7 +296,7 @@ $WixXml = @"
       <Component Id="DesktopShortcutComponent" Guid="{C1D2E3F4-8888-4A5B-8C7D-0E1F2A3B4C5D}">
         <Shortcut Id="AppDesktopShortcut"
                   Name="Rust RAM Disk"
-                  Description="啟動 Rust RAM Disk (系統匣常駐與 Windows 系統服務監控)"
+                  Description="Launch Rust RAM Disk (System Tray &amp; Windows Service Monitor)"
                   Target="[INSTALLFOLDER]rust_ram_disk.exe"
                   WorkingDirectory="INSTALLFOLDER"
                   Icon="AppIcon.ico" />
@@ -319,7 +319,7 @@ $WixXml = @"
 
     <!-- User Interface Configuration: WixUI_InstallDir (詢問安裝路徑與顯示安裝完成畫面) -->
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="安裝完成後立即啟動 Rust RAM Disk (常駐系統匣與服務監控)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Rust RAM Disk after installation (System Tray &amp; Service Monitor)" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
 
     <UI>
@@ -371,7 +371,7 @@ if ($LASTEXITCODE -ne 0) { throw "WiX candle 編譯失敗！" }
 Write-Info ">>> 執行 WiX 連結 (light.exe)..."
 $OutputMsi = Join-Path $OutDir "RustRAMDisk-v$Version-x64.msi"
 
-& $Light -nologo -ext WixUIExtension -cultures:zh-TW -spdb -sice:ICE91 -sice:ICE60 "$WixObj" -out "$OutputMsi"
+& $Light -nologo -ext WixUIExtension -cultures:en-US -spdb -sice:ICE91 -sice:ICE60 "$WixObj" -out "$OutputMsi"
 if ($LASTEXITCODE -ne 0) { throw "WiX light 連結失敗！" }
 
 # 清理非必要產物 (除錯符號與臨時檔)
