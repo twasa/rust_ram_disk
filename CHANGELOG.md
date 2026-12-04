@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Parallelized CI & Atomic Draft-First Release Workflows (`.github/workflows/ci.yml`, `.github/workflows/release.yml`)**:
+  - Split CI into three parallel jobs (`rust-windows`, `package-msi`, `security-audit`) with `concurrency` cancellation, explicit `timeout-minutes`, least-privilege `permissions`, `actions/checkout@v7`, strict `cargo clippy --all-targets -- -D warnings`, and RustSec supply-chain dependency auditing (`rustsec/audit-check` pinned by commit SHA).
+  - Refactored `release.yml` into an atomic Draft-first 3-stage pipeline (`prepare-release` -> `build-windows` -> `finalize-release`) with `Cargo.toml` version-tag validation, automated `CHANGELOG.md` release-note extraction (`scripts/extract-changelog.ps1`), job-level signing secret exposure, deterministic `SHA256SUMS.txt` verification, and native `gh release` publishing.
+  - Added reusable MSI metadata, checksum, and silent install/uninstall smoke test script (`scripts/test-msi-smoke.ps1`) and unit tests for `scripts/extract-changelog.ps1`.
+
+### Fixed
+- **Clippy Lint Cleanliness (`src/logger.rs`, `src/main.rs`, `src/service/mod.rs`, `src/ui/settings.rs`, `src/vfs/mod.rs`)**:
+  - Resolved all Clippy warnings (`derivable_impls`, `redundant_closure`, `let_and_return`, `manual_pattern_char_comparison`, `unnecessary_mut_passed`, `missing_safety_doc`, `needless_bool`, `unnecessary_cast`, `io_other_error`, `manual_find`, `unnecessary_map_or`) so `-- -D warnings` passes cleanly.
+- **MSI Silent Install & Uninstall Custom Actions (`scripts/build-release.ps1`)**:
+  - Restricted `LaunchApp` to interactive reduced-UI installs (`UILevel > 2 AND UILevel < 5`) so unattended `/qn` deployments stay silent, and extended `CloseRunningApp` to also cover full uninstalls (`REMOVE="ALL"`).
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

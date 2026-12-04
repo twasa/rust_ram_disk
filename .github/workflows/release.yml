@@ -1,50 +1,177 @@
-name: Release
+name: Release Windows Installer
 
 on:
   push:
     tags:
       - "v*.*.*"
   workflow_dispatch:
-    inputs:
-      tag_name:
-        description: "Release tag to attach artifacts to (e.g. v0.2.0)"
-        required: false
-        default: "v0.2.0"
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build-and-release:
+  prepare-release:
+    name: Prepare Draft Release & Validate Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate tag matches Cargo.toml version
+        id: meta
+        run: |
+          set -euo pipefail
+          CARGO_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [[ -z "$CARGO_VER" ]]; then
+            echo "::error::Failed to parse version from Cargo.toml"
+            exit 1
+          fi
+
+          TAG="${{ github.ref_name }}"
+          if [[ "${{ github.ref_type }}" != "tag" || "$TAG" != v* ]]; then
+            TAG="v${CARGO_VER}"
+          fi
+          VER="${TAG#v}"
+
+          echo "Tag version : $VER"
+          echo "Cargo.toml  : $CARGO_VER"
+
+          if [[ "$VER" != "$CARGO_VER" ]]; then
+            echo "::error::Version mismatch! Tag=$VER, Cargo.toml=$CARGO_VER"
+            exit 1
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Extract release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          ./scripts/extract-changelog.ps1 -Version "${{ steps.meta.outputs.tag }}" -OutputPath release_notes.md
+          Get-Content -LiteralPath release_notes.md
+
+      - name: Create or update Draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$REPO" \
+              --title "Rust RAM Disk v${VER}" \
+              --notes-file release_notes.md
+          else
+            gh release create "$TAG" --repo "$REPO" \
+              --draft \
+              --title "Rust RAM Disk v${VER}" \
+              --notes-file release_notes.md
+          fi
+
+  build-windows:
+    name: Build, Sign & Verify Windows MSI (windows-x64)
+    needs: prepare-release
     runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
     steps:
       - name: Checkout repository with submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
       - name: Setup Rust & Cache
         uses: ./common/actions/setup-rust
+        with:
+          targets: x86_64-pc-windows-msvc
+          cache-key: cargo-release
 
       - name: Provision Code Signing Certificate
         if: env.WINDOWS_CERTIFICATE_BASE64 != ''
         uses: ./common/actions/code-sign
-        env:
-          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
         with:
           certificate-base64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
           certificate-password: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
 
-      - name: Build release and package MSI
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-release.ps1
+      - name: Clippy lint check
+        run: cargo clippy --all-targets -- -D warnings
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag_name || 'v0.2.0' }}
-          files: |
-            release-artifacts/*.msi
-            release-artifacts/SHA256SUMS.txt
-          draft: false
-          prerelease: false
-          generate_release_notes: true
+      - name: Run unit tests, build release binary, sign and package MSI
+        shell: pwsh
+        run: ./scripts/build-release.ps1
+
+      - name: Run MSI metadata, checksum, and silent install/uninstall smoke tests
+        shell: pwsh
+        run: ./scripts/test-msi-smoke.ps1 -ArtifactsDir ./release-artifacts -ExpectedVersion "${{ needs.prepare-release.outputs.version }}" -VerifyChecksums
+
+      - name: Upload Windows MSI installer to Draft Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $msiPath = "release-artifacts/RustRAMDisk-v$($env:RELEASE_VERSION)-x64.msi"
+          if (-not (Test-Path -LiteralPath $msiPath)) {
+            throw "Expected release MSI not found: $msiPath"
+          }
+          gh release upload "$env:RELEASE_TAG" "$msiPath" --repo "${{ github.repository }}" --clobber
+
+  finalize-release:
+    name: Verify Assets, Upload SHA256SUMS & Publish Release
+    needs: [prepare-release, build-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download Draft assets, verify completeness, upload SHA256SUMS.txt, and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          work_dir="$(mktemp -d)"
+          gh release download "$RELEASE_TAG" --repo "$REPO" --dir "$work_dir" --clobber
+          rm -f "$work_dir/SHA256SUMS.txt"
+
+          expected=(
+            "RustRAMDisk-v${RELEASE_VERSION}-x64.msi"
+          )
+
+          for file in "${expected[@]}"; do
+            if [[ ! -s "$work_dir/$file" ]]; then
+              echo "::error::Expected release artifact missing or empty: $file"
+              exit 1
+            fi
+          done
+
+          (
+            cd "$work_dir"
+            LC_ALL=C find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%P\n' \
+              | sort \
+              | tr '\n' '\0' \
+              | xargs -0 -r sha256sum > SHA256SUMS.txt
+          )
+          cat "$work_dir/SHA256SUMS.txt"
+
+          gh release upload "$RELEASE_TAG" "$work_dir/SHA256SUMS.txt" --repo "$REPO" --clobber
+          gh release edit "$RELEASE_TAG" --repo "$REPO" --draft=false --latest

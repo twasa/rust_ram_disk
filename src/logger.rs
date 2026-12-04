@@ -10,34 +10,24 @@ use std::sync::{Arc, OnceLock};
 const MAX_LOG_FILE_BYTES: u64 = 5 * 1024 * 1024; // 單一檔案上限 5 MB，超過自動輪替 (Rotation)
 
 /// 日誌輸出格式（預設為 JSON Lines `.jsonl`，便於收集、查詢與解析）
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogFormat {
+    #[default]
     Json,
     Text,
 }
 
-impl Default for LogFormat {
-    fn default() -> Self {
-        LogFormat::Json
-    }
-}
-
 /// 日誌等級
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
     Debug = 0,
+    #[default]
     Info = 1,
     Warn = 2,
     Error = 3,
     Panic = 4,
-}
-
-impl Default for LogLevel {
-    fn default() -> Self {
-        LogLevel::Info
-    }
 }
 
 impl LogLevel {
@@ -87,9 +77,7 @@ pub struct AppLogger {
 static GLOBAL_LOGGER: OnceLock<Arc<AppLogger>> = OnceLock::new();
 
 pub fn global_logger() -> Arc<AppLogger> {
-    GLOBAL_LOGGER
-        .get_or_init(|| AppLogger::new())
-        .clone()
+    GLOBAL_LOGGER.get_or_init(AppLogger::new).clone()
 }
 
 impl AppLogger {
@@ -98,14 +86,12 @@ impl AppLogger {
         let _ = fs::create_dir_all(&log_dir);
         let log_path = log_dir.join("rust_ram_disk.jsonl");
 
-        let logger = Arc::new(Self {
+        Arc::new(Self {
             format: Mutex::new(LogFormat::Json),
             level: Mutex::new(LogLevel::Info),
             write_lock: Mutex::new(()),
             log_path,
-        });
-
-        logger
+        })
     }
 
     /// 安裝全域 Panic 攔截器，確保崩潰前寫入日誌檔

@@ -174,7 +174,7 @@ pub fn auto_create_directories<P: AsRef<Path>>(mount_point: P, dirs: &[String]) 
         }
         // 清除開頭的斜線或磁碟機前綴，防範被解析為絕對路徑或根目錄
         let sanitized = trimmed
-            .trim_start_matches(|c| c == '\\' || c == '/')
+            .trim_start_matches(['\\', '/'])
             .replace('/', "\\");
         if sanitized.is_empty() {
             continue;
@@ -487,7 +487,7 @@ static SERVICE_STATUS_HANDLE_GLOBAL: Mutex<Option<SendServiceStatusHandle>> = Mu
 
 fn set_service_status_state(current_state: SERVICE_STATUS_CURRENT_STATE, controls_accepted: u32) {
     if let Some(wrapped) = *SERVICE_STATUS_HANDLE_GLOBAL.lock() {
-        let mut status = SERVICE_STATUS {
+        let status = SERVICE_STATUS {
             dwServiceType: SERVICE_WIN32_OWN_PROCESS,
             dwCurrentState: current_state,
             dwControlsAccepted: controls_accepted,
@@ -497,7 +497,7 @@ fn set_service_status_state(current_state: SERVICE_STATUS_CURRENT_STATE, control
             dwWaitHint: 0,
         };
         unsafe {
-            let _ = SetServiceStatus(wrapped.0, &mut status);
+            let _ = SetServiceStatus(wrapped.0, &status);
         }
     }
 }

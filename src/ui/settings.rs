@@ -177,7 +177,7 @@ pub fn load_config_from_registry(
             }
             if let Some(d) = read_string(w!("AutoCreateDirs")) {
                 config.auto_create_dirs = d
-                    .split(|c| c == ';' || c == ',' || c == '\n' || c == '\r')
+                    .split([';', ',', '\n', '\r'])
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
                     .collect();
@@ -305,6 +305,10 @@ pub fn save_config_to_registry(config: &SettingsConfig) {
 }
 
 /// 載入應用程式視窗圖示 (優先自模組之 PE 資源 ID 1 載入大圖示與小圖示)
+///
+/// # Safety
+///
+/// `h_instance` 必須為有效的 Win32 模組控制代碼（或空指標，函式會提前回傳 `(None, None)`）。
 pub unsafe fn load_app_icons(h_instance: HINSTANCE) -> (Option<HICON>, Option<HICON>) {
     if h_instance.0.is_null() {
         return (None, None);
@@ -1089,7 +1093,7 @@ unsafe fn read_current_dialog_config(hwnd: HWND) -> SettingsConfig {
     let dirs_len = dirs_buf.iter().position(|&c| c == 0).unwrap_or(dirs_buf.len());
     let raw_dirs = String::from_utf16_lossy(&dirs_buf[..dirs_len]);
     let auto_dirs: Vec<String> = raw_dirs
-        .split(|c| c == ';' || c == ',' || c == '\n' || c == '\r')
+        .split([';', ',', '\n', '\r'])
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();

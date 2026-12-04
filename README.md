@@ -118,8 +118,14 @@ cargo run --release -- mount -s 4G -m R: -i D:\backup\ramdisk.img --tray
 
 ## CI/CD & GitHub Releases
 
-- [`.github/workflows/ci.yml`](.github/workflows/ci.yml): Runs `cargo test`, release build, and MSI packaging integrity verification on `windows-latest` for every PR and push to `main`.
-- [`.github/workflows/release.yml`](.github/workflows/release.yml): Automatically builds the release MSI, generates `SHA256SUMS.txt`, and publishes to GitHub Releases on semantic version tags (`v*.*.*`).
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml): Runs three parallel quality-gate jobs with `concurrency` cancellation and explicit job timeouts on every PR and push to `main`:
+  - `rust-windows`: `cargo clippy --all-targets -- -D warnings`, `cargo test`, and release helper script unit tests (`scripts/extract-changelog.test.ps1`).
+  - `package-msi`: Builds the release binary and WiX MSI installer (`scripts/build-release.ps1 -SkipTests`), verifies `SHA256SUMS.txt`, validates MSI `ProductCode`/`ProductVersion`, and runs a silent install/uninstall smoke test (`scripts/test-msi-smoke.ps1`).
+  - `security-audit`: Audits Rust dependencies against the RustSec advisory database (`rustsec/audit-check`).
+- [`.github/workflows/release.yml`](.github/workflows/release.yml): Atomic Draft-first multi-stage release pipeline triggered by semantic version tags (`v*.*.*`) or `workflow_dispatch`:
+  1. `prepare-release`: Validates that the tag matches `Cargo.toml`, extracts release notes from `CHANGELOG.md` (`scripts/extract-changelog.ps1`), and creates/updates a Draft GitHub Release.
+  2. `build-windows`: Runs Clippy, tests, optional Authenticode code signing, MSI packaging, silent install/uninstall smoke tests, and uploads the MSI to the Draft Release.
+  3. `finalize-release`: Verifies uploaded asset completeness, generates deterministic `SHA256SUMS.txt`, and atomically publishes the release.
 
 ---
 
