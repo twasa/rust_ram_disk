@@ -94,15 +94,15 @@ try {
     $getMsiProp = {
         param([string]$PropName)
         $view = $db.OpenView("SELECT Value FROM Property WHERE Property = '$PropName'")
-        $view.Execute()
+        [void]$view.Execute()
         $record = $view.Fetch()
-        $val = if ($record) { $record.StringData(1) } else { "" }
-        $view.Close()
-        return $val
+        $val = if ($record) { [string]$record.StringData(1) } else { "" }
+        [void]$view.Close()
+        return $val.Trim()
     }
 
-    $productCode = & $getMsiProp "ProductCode"
-    $productVersion = & $getMsiProp "ProductVersion"
+    $productCode = [string](& $getMsiProp "ProductCode")
+    $productVersion = [string](& $getMsiProp "ProductVersion")
 } finally {
     if ($null -ne $db) {
         [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($db)
