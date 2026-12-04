@@ -350,10 +350,10 @@ $WixXml = @"
                   Execute="immediate" 
                   Return="asyncNoWait" />
 
-    <!-- 針對升級與全新安裝進行流程編排 -->
+    <!-- 針對升級、移除與全新安裝進行流程編排 -->
     <InstallExecuteSequence>
-      <Custom Action="CloseRunningApp" Before="InstallValidate">NOT Installed OR REINSTALL OR UPGRADINGPRODUCTCODE</Custom>
-      <Custom Action="LaunchApp" After="InstallFinalize">NOT Installed AND UILevel &lt; 5</Custom>
+      <Custom Action="CloseRunningApp" Before="InstallValidate">NOT Installed OR REINSTALL OR UPGRADINGPRODUCTCODE OR REMOVE="ALL"</Custom>
+      <Custom Action="LaunchApp" After="InstallFinalize">NOT Installed AND UILevel &gt; 2 AND UILevel &lt; 5</Custom>
     </InstallExecuteSequence>
   </Product>
 </Wix>

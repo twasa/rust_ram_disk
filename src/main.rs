@@ -220,7 +220,7 @@ fn main() -> anyhow::Result<()> {
                 let dirs: Vec<String> = auto_create_dirs
                     .as_deref()
                     .map(|s| {
-                        s.split(|c| c == ';' || c == ',' || c == '\n' || c == '\r')
+                        s.split([';', ',', '\n', '\r'])
                             .map(|x| x.trim().to_string())
                             .filter(|x| !x.is_empty())
                             .collect()
@@ -403,7 +403,7 @@ fn main() -> anyhow::Result<()> {
             let dirs: Vec<String> = auto_create_dirs
                 .as_deref()
                 .map(|s| {
-                    s.split(|c| c == ';' || c == ',' || c == '\n' || c == '\r')
+                    s.split([';', ',', '\n', '\r'])
                         .map(|x| x.trim().to_string())
                         .filter(|x| !x.is_empty())
                         .collect()
@@ -815,7 +815,7 @@ fn run_standalone_mount(
                         || tray_manager
                             .unmount_item
                             .as_ref()
-                            .map_or(false, |it| event.id == it.id())
+                            .is_some_and(|it| event.id == it.id())
                     {
                         running = false;
                         break;

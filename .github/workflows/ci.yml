@@ -11,31 +11,71 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  check-and-test:
+  rust-windows:
+    name: Rust (Windows Clippy, Tests & Script Checks)
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository with submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
       - name: Setup Rust & Cache
         uses: ./common/actions/setup-rust
+        with:
+          cache-key: cargo-ci-test
 
-      - name: Run unit tests (cargo test)
+      - name: Clippy lint check
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Rust unit & integration tests (cargo test)
         run: cargo test
 
-      - name: Verify release build and single MSI packaging
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-release.ps1 -SkipTests
+      - name: Release helper script unit tests
+        shell: pwsh
+        run: ./scripts/extract-changelog.test.ps1
 
-      - name: Verify release artifacts integrity
-        run: |
-          if (-not (Test-Path "release-artifacts/RustRAMDisk-v*.msi")) {
-            throw "MSI package not found in release-artifacts!"
-          }
-          if (-not (Test-Path "release-artifacts/SHA256SUMS.txt")) {
-            throw "SHA256SUMS.txt not found in release-artifacts!"
-          }
-          Write-Host "Generated checksums:"
-          Get-Content "release-artifacts/SHA256SUMS.txt"
+  package-msi:
+    name: Windows MSI Packaging & Smoke Test
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup Rust & Cache
+        uses: ./common/actions/setup-rust
+        with:
+          cache-key: cargo-ci-msi
+
+      - name: Build release binary and package Windows MSI
+        shell: pwsh
+        run: ./scripts/build-release.ps1 -SkipTests
+
+      - name: Verify MSI metadata, checksums, and silent install/uninstall smoke test
+        shell: pwsh
+        run: ./scripts/test-msi-smoke.ps1 -ArtifactsDir ./release-artifacts -VerifyChecksums
+
+  security-audit:
+    name: Supply-Chain Security Audit (RustSec)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Audit Rust dependencies (RustSec cargo-audit)
+        uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}

@@ -152,8 +152,14 @@ cargo run --release -- mount -s 4G -m R: -i D:\backup\ramdisk.img --tray
 ## 🤖 自動化 CI/CD 與 GitHub Releases
 
 專案內建完整的 GitHub Actions 自動化工作流程：
-- [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：每次推送至 `main` 或開立 PR 時，自動在 `windows-latest` 執行單元測試、編譯與 MSI 打包驗證。
-- [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送語意化版本標籤（例如 `git tag v0.1.0 && git push origin v0.1.0`）或於 GitHub Actions 手動觸發時，自動編譯官方正式發行版、封裝繁體中文單一 MSI 安裝套件、計算 `SHA256SUMS.txt` 並自動發布至 GitHub Releases。
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：每次推送至 `main` 或開立 PR 時，透過 `concurrency` 防重疊排程與逾時保護，平行執行三軌品質守門任務：
+  - `rust-windows`：執行嚴格靜態分析（`cargo clippy --all-targets -- -D warnings`）、單元/整合測試（`cargo test`）與腳本測試（`scripts/extract-changelog.test.ps1`）。
+  - `package-msi`：建置 Release 二進位檔與 WiX MSI 安裝套件（`scripts/build-release.ps1 -SkipTests`），並執行 `SHA256SUMS.txt` 校驗、MSI `ProductCode` 驗證與靜默安裝/移除冒煙測試（`scripts/test-msi-smoke.ps1`）。
+  - `security-audit`：透過 `rustsec/audit-check` 執行 Rust 依賴套件供應鏈安全稽核。
+- [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送語意化版本標籤（如 `v0.4.0`）或手動觸發時，執行原子化 Draft-first 三階段發布流程：
+  1. `prepare-release`：檢核標籤與 `Cargo.toml` 版本一致性、自動從 `CHANGELOG.md` 擷取更新說明（`scripts/extract-changelog.ps1`），並建立/更新 Draft Release。
+  2. `build-windows`：執行 Clippy、完整測試、選用數位簽章、MSI 封裝與靜默安裝/移除冒煙測試，並上傳產物至 Draft Release。
+  3. `finalize-release`：驗證發布產物完整性、產生具決定性的 `SHA256SUMS.txt`，並原子化正式發布至 GitHub Releases。
 
 ---
 

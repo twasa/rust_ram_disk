@@ -106,14 +106,9 @@ pub fn is_driver_installed() -> bool {
     }
 
     // 5. 備用檢查：檢查標準安裝路徑下的驅動檔案或工具程式
-    if Path::new("C:\\Program Files (x86)\\WinFsp\\bin\\fsptool-x64.exe").exists()
+    Path::new("C:\\Program Files (x86)\\WinFsp\\bin\\fsptool-x64.exe").exists()
         || Path::new("C:\\Program Files\\WinFsp\\bin\\fsptool-x64.exe").exists()
         || Path::new("C:\\Windows\\System32\\drivers\\winfsp-x64.sys").exists()
-    {
-        return true;
-    }
-
-    false
 }
 
 /// 檢查當前執行程序是否具備管理員權限 (Elevated Token)
@@ -193,13 +188,13 @@ pub fn relaunch_elevated() -> Result<(), VfsError> {
         lpFile: PCWSTR(wide_exe.as_ptr()),
         lpParameters: PCWSTR(wide_args.as_ptr()),
         lpDirectory: exe_dir.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
-        nShow: SW_SHOWDEFAULT.0 as i32,
+        nShow: SW_SHOWDEFAULT.0,
         ..Default::default()
     };
 
     unsafe {
         ShellExecuteExW(&mut sei).map_err(|e| {
-            VfsError::ProcessLaunch(std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))
+            VfsError::ProcessLaunch(std::io::Error::other(e.to_string()))
         })?;
     }
 
@@ -249,13 +244,13 @@ pub fn relaunch_elevated_with_args(args: &[&str]) -> Result<(), VfsError> {
         lpFile: PCWSTR(wide_exe.as_ptr()),
         lpParameters: PCWSTR(wide_args.as_ptr()),
         lpDirectory: exe_dir.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
-        nShow: SW_SHOWDEFAULT.0 as i32,
+        nShow: SW_SHOWDEFAULT.0,
         ..Default::default()
     };
 
     unsafe {
         ShellExecuteExW(&mut sei).map_err(|e| {
-            VfsError::ProcessLaunch(std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))
+            VfsError::ProcessLaunch(std::io::Error::other(e.to_string()))
         })?;
     }
 
@@ -307,7 +302,7 @@ pub fn run_elevated_action(args: &[&str]) -> Result<(), VfsError> {
         lpFile: PCWSTR(wide_exe.as_ptr()),
         lpParameters: PCWSTR(wide_args.as_ptr()),
         lpDirectory: exe_dir.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
-        nShow: SW_HIDE.0 as i32,
+        nShow: SW_HIDE.0,
         ..Default::default()
     };
 
@@ -325,10 +320,10 @@ pub fn run_elevated_action(args: &[&str]) -> Result<(), VfsError> {
             let _ = GetExitCodeProcess(sei.hProcess, &mut exit_code);
             let _ = CloseHandle(sei.hProcess);
             if exit_code != 0 {
-                return Err(VfsError::ProcessLaunch(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    format!("提權子程序執行失敗 (結束代碼: {})", exit_code),
-                )));
+                return Err(VfsError::ProcessLaunch(std::io::Error::other(format!(
+                    "提權子程序執行失敗 (結束代碼: {})",
+                    exit_code
+                ))));
             }
         }
     }
@@ -367,12 +362,7 @@ pub fn find_winfsp_installer() -> Option<PathBuf> {
     candidates.push(PathBuf::from("tools/winfsp-installer.msi"));
     candidates.push(PathBuf::from("winfsp-installer.msi"));
 
-    for p in candidates {
-        if p.exists() {
-            return Some(p);
-        }
-    }
-    None
+    candidates.into_iter().find(|p| p.exists())
 }
 
 /// 自動以管理員權限靜默執行 winfsp-installer.msi 進行驅動註冊
@@ -405,7 +395,7 @@ pub fn install_winfsp_driver_silent() -> Result<(), VfsError> {
             lpFile: PCWSTR(file.as_ptr()),
             lpParameters: PCWSTR(params.as_ptr()),
             lpDirectory: PCWSTR::null(),
-            nShow: SW_SHOWDEFAULT.0 as i32,
+            nShow: SW_SHOWDEFAULT.0,
             ..Default::default()
         };
 
@@ -413,8 +403,7 @@ pub fn install_winfsp_driver_silent() -> Result<(), VfsError> {
             if err.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
                 return Err(VfsError::DriverInstallCancelled);
             }
-            return Err(VfsError::ProcessLaunch(std::io::Error::new(
-                std::io::ErrorKind::Other,
+            return Err(VfsError::ProcessLaunch(std::io::Error::other(
                 err.to_string(),
             )));
         }
@@ -636,8 +625,7 @@ pub fn mount_ram_disk(mount_point_raw: &str, capacity_bytes: u64) -> Result<VfsM
 
         // 檢查 child 是否提早崩潰退出
         if !handle.is_alive() {
-            return Err(VfsError::ProcessLaunch(std::io::Error::new(
-                std::io::ErrorKind::Other,
+            return Err(VfsError::ProcessLaunch(std::io::Error::other(
                 "WinFsp memfs 行程無預警退出，可能核心驅動尚未完全啟動",
             )));
         }
