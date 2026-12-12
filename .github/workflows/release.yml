@@ -5,6 +5,11 @@ on:
     tags:
       - "v*.*.*"
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.4.1). Defaults to latest git tag."
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -15,7 +20,7 @@ concurrency:
 
 jobs:
   prepare-release:
-    name: Prepare Draft Release & Validate Version
+    name: Prepare Draft Release from Git Tag
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -26,41 +31,42 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
-      - name: Validate tag matches Cargo.toml version
+      - name: Resolve release version from tag
         id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          CARGO_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
-          if [[ -z "$CARGO_VER" ]]; then
-            echo "::error::Failed to parse version from Cargo.toml"
+          if [[ -n "$INPUT_VERSION" ]]; then
+            VER="${INPUT_VERSION#v}"
+            TAG="v${VER}"
+          elif [[ "${{ github.ref_type }}" == "tag" && "${{ github.ref_name }}" == v* ]]; then
+            TAG="${{ github.ref_name }}"
+            VER="${TAG#v}"
+          else
+            LATEST_TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+            if [[ -z "$LATEST_TAG" ]]; then
+              echo "::error::No git tag found and no version input provided."
+              exit 1
+            fi
+            TAG="$LATEST_TAG"
+            VER="${TAG#v}"
+          fi
+
+          if [[ ! "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid SemVer version '$VER' (expected X.Y.Z, e.g. 0.4.1)."
             exit 1
           fi
 
-          TAG="${{ github.ref_name }}"
-          if [[ "${{ github.ref_type }}" != "tag" || "$TAG" != v* ]]; then
-            TAG="v${CARGO_VER}"
-          fi
-          VER="${TAG#v}"
-
-          echo "Tag version : $VER"
-          echo "Cargo.toml  : $CARGO_VER"
-
-          if [[ "$VER" != "$CARGO_VER" ]]; then
-            echo "::error::Version mismatch! Tag=$VER, Cargo.toml=$CARGO_VER"
-            exit 1
-          fi
-
+          echo "Resolved release tag     : $TAG"
+          echo "Resolved release version : $VER"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
 
-      - name: Extract release notes from CHANGELOG.md
-        shell: pwsh
-        run: |
-          ./scripts/extract-changelog.ps1 -Version "${{ steps.meta.outputs.tag }}" -OutputPath release_notes.md
-          Get-Content -LiteralPath release_notes.md
-
-      - name: Create or update Draft GitHub Release
+      - name: Create or update Draft GitHub Release (auto-generated notes)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
@@ -70,13 +76,12 @@ jobs:
           set -euo pipefail
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$REPO" \
-              --title "Rust RAM Disk v${VER}" \
-              --notes-file release_notes.md
+              --title "Rust RAM Disk v${VER}"
           else
             gh release create "$TAG" --repo "$REPO" \
               --draft \
               --title "Rust RAM Disk v${VER}" \
-              --notes-file release_notes.md
+              --generate-notes
           fi
 
   build-windows:
@@ -115,7 +120,7 @@ jobs:
 
       - name: Run unit tests, build release binary, sign and package MSI
         shell: pwsh
-        run: ./scripts/build-release.ps1
+        run: ./scripts/build-release.ps1 -Version "${{ needs.prepare-release.outputs.version }}"
 
       - name: Run MSI metadata, checksum, and silent install/uninstall smoke tests
         shell: pwsh

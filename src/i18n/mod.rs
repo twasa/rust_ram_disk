@@ -136,10 +136,12 @@ impl Language {
     }
 
     // Win32 設定視窗文字
-    pub fn ui_window_title(&self) -> &'static str {
-        match self {
-            Language::ZhTw => "Rust RAM Disk - 虛擬磁碟與系統服務設定",
-            Language::En => "Rust RAM Disk - Settings & Service Configuration",
+    pub fn ui_window_title(&self) -> String {
+        let ver = env!("RRD_APP_VERSION").trim().trim_start_matches('v');
+        if ver.is_empty() {
+            "Rust RAM Disk".to_string()
+        } else {
+            format!("Rust RAM Disk v{ver}")
         }
     }
 

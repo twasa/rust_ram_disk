@@ -1,0 +1,25 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+  categories:
+    - title: Features
+      labels:
+        - feat
+        - enhancement
+    - title: Bug Fixes
+      labels:
+        - fix
+        - bug
+    - title: Security
+      labels:
+        - security
+    - title: Documentation & Maintenance
+      labels:
+        - docs
+        - chore
+        - ci
+        - refactor
+    - title: Other Changes
+      labels:
+        - "*"

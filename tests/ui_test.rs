@@ -1,3 +1,4 @@
+use rust_ram_disk::i18n::Language;
 use rust_ram_disk::ui::settings::{self, load_app_icons, SettingsConfig};
 use windows::Win32::Foundation::{HINSTANCE, HWND};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -31,9 +32,12 @@ fn test_settings_window_icon_configuration() {
         // 呼叫 show_settings_window
         settings::show_settings_window(HWND(std::ptr::null_mut()), &config);
 
-        // 尋找視窗句柄
-        let wide_title: Vec<u16> = "Rust RAM Disk - 虛擬磁碟與系統服務設定\0"
+        // 尋找視窗句柄（標題列精簡為 Rust RAM Disk v<version>）
+        let expected_title = Language::ZhTw.ui_window_title();
+        assert!(expected_title.starts_with("Rust RAM Disk v"));
+        let wide_title: Vec<u16> = expected_title
             .encode_utf16()
+            .chain(std::iter::once(0))
             .collect();
         let hwnd = FindWindowW(
             windows::core::w!("RustRAMDisk_SettingsWindowClass"),
