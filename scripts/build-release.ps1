@@ -21,6 +21,7 @@
 
 [CmdletBinding()]
 param(
+    [string]$Version = "",
     [switch]$SkipTests,
     [switch]$WithWinFsp
 )
@@ -33,21 +34,35 @@ $OutDir = Join-Path $ProjectRoot "release-artifacts"
 
 # 載入共通打包核心模組 (若 Submodule 存在)
 $CommonModule = Join-Path $ProjectRoot "common/scripts/common/BuildCore.psm1"
+$ResolvedVersion = if (-not [string]::IsNullOrWhiteSpace($Version)) {
+    $Version.Trim().TrimStart("v")
+} elseif (-not [string]::IsNullOrWhiteSpace($env:RELEASE_VERSION)) {
+    $env:RELEASE_VERSION.Trim().TrimStart("v")
+} else {
+    ""
+}
+
 if (Test-Path $CommonModule) {
     Import-Module $CommonModule -Force
     Ensure-CargoEnvironment
-    $Version = Get-ProjectCargoVersion -CargoTomlPath (Join-Path $ProjectRoot "Cargo.toml")
+    if ([string]::IsNullOrWhiteSpace($ResolvedVersion)) {
+        $ResolvedVersion = Get-ProjectCargoVersion -CargoTomlPath (Join-Path $ProjectRoot "Cargo.toml")
+    }
 } else {
     function Write-LogInfo([string]$Message) { Write-Host "[INFO]  $Message" -ForegroundColor Cyan }
     function Write-LogOk([string]$Message)   { Write-Host "[OK]    $Message" -ForegroundColor Green }
     function Write-LogWarn([string]$Message) { Write-Host "[WARN]  $Message" -ForegroundColor Yellow }
-    $CargoTomlPath = Join-Path $ProjectRoot "Cargo.toml"
-    $Version = "0.1.0"
-    if (Test-Path $CargoTomlPath) {
-        $content = Get-Content $CargoTomlPath -Raw
-        if ($content -match 'version\s*=\s*"([^"]+)"') { $Version = $matches[1] }
+    if ([string]::IsNullOrWhiteSpace($ResolvedVersion)) {
+        $CargoTomlPath = Join-Path $ProjectRoot "Cargo.toml"
+        $ResolvedVersion = "0.1.0"
+        if (Test-Path $CargoTomlPath) {
+            $content = Get-Content $CargoTomlPath -Raw
+            if ($content -match 'version\s*=\s*"([^"]+)"') { $ResolvedVersion = $matches[1] }
+        }
     }
 }
+$Version = $ResolvedVersion
+$env:RELEASE_VERSION = $Version
 
 function Write-Info([string]$Message) { Write-LogInfo $Message }
 function Write-Ok([string]$Message)   { Write-LogOk $Message }

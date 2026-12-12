@@ -114,8 +114,9 @@ fn test_i18n_language_strings() {
     assert_eq!(zh.code(), "zh-TW");
     assert_eq!(en.code(), "en");
 
-    assert!(zh.ui_window_title().contains("虛擬磁碟"));
-    assert!(en.ui_window_title().contains("Settings"));
+    assert!(zh.ui_window_title().starts_with("Rust RAM Disk v"));
+    assert!(en.ui_window_title().starts_with("Rust RAM Disk v"));
+    assert_eq!(zh.ui_window_title(), en.ui_window_title());
 
     assert!(zh.tray_toggle_stop().contains("停止系統服務"));
     assert!(en.tray_toggle_stop().contains("Stop Service"));
